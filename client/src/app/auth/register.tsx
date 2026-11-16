@@ -8,6 +8,7 @@ import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import {
   KeyboardAvoidingView,
+  Image,
   Platform,
   ScrollView,
   StyleSheet,
@@ -17,7 +18,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, Icon, Input, TopAppBar, WizardStepper } from '@/components/ui';
+import { Button, Card, Icon, Input, TopAppBar } from '@/components/ui';
 import { BorderRadius, Colors, Spacing } from '@/constants/theme';
 import { useAuth } from '@/context/auth-context';
 
@@ -39,14 +40,14 @@ export default function RegisterScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [agreedToTerms, setAgreedToTerms] = useState(true);
+  const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
   const handleRegister = async () => {
     setErrorMessage('');
     if (!fullName.trim()) {
-      setErrorMessage('Please enter your full name as shown on your official ID.');
+      setErrorMessage('Please enter your full name.');
       return;
     }
     if (!email.trim() || !email.includes('@')) {
@@ -80,7 +81,7 @@ export default function RegisterScreen() {
   return (
     <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={[styles.safeArea, { backgroundColor: colors.canvas }]}>
       <TopAppBar
-        title="KayaConnect"
+        title="Register"
         showBack={true}
         onBack={() => (router.canGoBack() ? router.back() : router.replace('/auth/login'))}
       />
@@ -93,19 +94,16 @@ export default function RegisterScreen() {
           showsVerticalScrollIndicator={false}>
           {/* Brand Header */}
           <View style={styles.brandSection}>
-            <View
-              style={[
-                styles.iconBubble,
-                { backgroundColor: colors.paidBg, borderColor: colors.border },
-              ]}>
-              <Icon name="handshake" size={26} color={colors.primaryContainer} filled />
-            </View>
-
+            <Image
+              source={require('@/assets/images/kayaconnect-logo.png')}
+              accessibilityLabel="KayaConnect logo"
+              style={[styles.logo]}
+            />
             <Text style={[styles.mainHeading, { color: colors.onSurface }]}>
-              Join KayaConnect
+              Create an Account
             </Text>
-            <Text style={[styles.subHeading, { color: colors.onSurfaceVariant }]}>
-              MSU Main Campus & Marawi City Skills and Mutual Resource Exchange
+            <Text style={[styles.subHeading, { color: colors.textSecondary }]}>
+              Enter your details below to create an account.
             </Text>
           </View>
 
@@ -136,8 +134,7 @@ export default function RegisterScreen() {
           <Card style={styles.formCard}>
             <Input
               label="Full Name"
-              subLabel="Official MSU/Gov ID"
-              placeholder="e.g., Sittie Aminah Lucman"
+              placeholder="e.g., John Doe"
               leftIcon="person"
               value={fullName}
               onChangeText={setFullName}
@@ -148,7 +145,7 @@ export default function RegisterScreen() {
               label="Campus or Personal Email"
               subLabel="@msumain.edu.ph preferred"
               subLabelColor={colors.secondary}
-              placeholder="sittie.lucman@msumain.edu.ph"
+              placeholder="student@msumain.edu.ph"
               leftIcon="mail"
               keyboardType="email-address"
               autoCapitalize="none"
@@ -174,41 +171,37 @@ export default function RegisterScreen() {
               onChangeText={setConfirmPassword}
             />
 
-            <WizardStepper
-              step={1}
-              totalSteps={3}
-              stepTitle="Credentials"
-              percentage={33}
-            />
           </Card>
 
           {/* Terms & Consent Checkbox */}
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => setAgreedToTerms((prev) => !prev)}
-            style={styles.termsRow}>
-            <View
-              style={[
-                styles.checkbox,
-                {
-                  backgroundColor: agreedToTerms ? colors.primaryContainer : 'transparent',
-                  borderColor: agreedToTerms ? colors.primaryContainer : colors.border,
-                },
-              ]}>
-              {agreedToTerms && <Icon name="check" size={14} color={colors.onPrimary} />}
-            </View>
+          <View style={styles.termsRow}>
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => setAgreedToTerms((agreed) => !agreed)}
+              accessibilityRole="button"
+              accessibilityLabel="Read and agree to the Privacy Notice and Terms of Service"
+              style={styles.checkboxButton}>
+              <View
+                style={[
+                  styles.checkbox,
+                  {
+                    backgroundColor: agreedToTerms ? colors.primaryContainer : 'transparent',
+                    borderColor: agreedToTerms ? colors.primaryContainer : colors.border,
+                  },
+                ]}>
+                {agreedToTerms && <Icon name="check" size={14} color={colors.onPrimary} />}
+              </View>
+            </TouchableOpacity>
             <Text style={[styles.termsText, { color: colors.onSurfaceVariant }]}>
               I agree to the{' '}
-              <Text style={{ color: colors.primaryContainer, fontWeight: '600' }}>
-                Community Terms of Service
-              </Text>{' '}
-              and{' '}
-              <Text style={{ color: colors.primaryContainer, fontWeight: '600' }}>
-                Data Privacy Policy
+              <Text
+                accessibilityRole="link"
+                onPress={() => router.push('/auth/privacy-notice' as any)}
+                style={{ color: colors.primaryContainer, fontWeight: '600' }}>
+                Privacy Notice and User Consent
               </Text>
-              .
             </Text>
-          </TouchableOpacity>
+          </View>
 
           {/* Validation Error Banner */}
           {errorMessage ? (
@@ -222,7 +215,7 @@ export default function RegisterScreen() {
 
           {/* Primary Submit CTA */}
           <Button
-            title="Create Account & Continue to Profile Setup"
+            title="Create Account"
             rightIcon="arrow_forward"
             loading={loading}
             onPress={handleRegister}
@@ -254,9 +247,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
     paddingHorizontal: Spacing.gutter,
-    paddingTop: Spacing.md,
-    paddingBottom: Spacing.xl * 2,
+    paddingVertical: Spacing.xl,
     maxWidth: 480,
     width: '100%',
     alignSelf: 'center',
@@ -266,14 +260,11 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: Spacing.md,
   },
-  iconBubble: {
-    width: 48,
-    height: 48,
-    borderRadius: BorderRadius.lg,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+  logo: {
+    width: 100,
+    height: 100,
     marginBottom: Spacing.sm,
+    resizeMode: 'cover',
   },
   mainHeading: {
     fontSize: 24,
@@ -286,6 +277,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: 'center',
     maxWidth: 290,
+    top: 2,
     lineHeight: 18,
   },
   segmentedContainer: {
@@ -314,9 +306,14 @@ const styles = StyleSheet.create({
   },
   termsRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     marginBottom: Spacing.md,
     paddingHorizontal: Spacing.xs,
+  },
+  checkboxButton: {
+    minHeight: 44,
+    justifyContent: 'center',
+    marginRight: Spacing.sm,
   },
   checkbox: {
     width: 18,
@@ -325,11 +322,9 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: Spacing.sm,
-    marginTop: 2,
   },
   termsText: {
-    fontSize: 12,
+    fontSize: 14,
     lineHeight: 18,
     flex: 1,
   },

@@ -8,6 +8,7 @@ import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import {
   KeyboardAvoidingView,
+  Image,
   Platform,
   ScrollView,
   StyleSheet,
@@ -53,7 +54,7 @@ export default function LoginScreen() {
     setLoading(true);
     try {
       const signedInUser = await login(email.trim().toLowerCase(), password);
-      router.replace(signedInUser.role === 'admin' ? '/admin/moderation' : '/');
+      router.replace(signedInUser.role === 'admin' ? '/admin' : '/');
     } catch (err: any) {
       setErrorMessage(err.message || 'Invalid email or password. Please try again.');
     } finally {
@@ -64,7 +65,7 @@ export default function LoginScreen() {
   return (
     <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={[styles.safeArea, { backgroundColor: colors.canvas }]}>
       <TopAppBar
-        title="KayaConnect"
+        title="Log In"
         showBack={true}
         onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))}
       />
@@ -77,19 +78,17 @@ export default function LoginScreen() {
           showsVerticalScrollIndicator={false}>
           {/* Brand Anchor & Header */}
           <View style={styles.brandSection}>
-            <View
-              style={[
-                styles.iconBubble,
-                { backgroundColor: colors.paidBg, borderColor: colors.border },
-              ]}>
-              <Icon name="handshake" size={28} color={colors.primary} filled />
-            </View>
+            <Image
+              source={require('@/assets/images/kayaconnect-logo.png')}
+              accessibilityLabel="KayaConnect logo"
+              style={[styles.logo]}
+            />
 
             <Text style={[styles.mainHeading, { color: colors.onSurface }]}>
               Welcome Back
             </Text>
-            <Text style={[styles.subHeading, { color: colors.onSurfaceVariant }]}>
-              MSU Main Campus & Marawi City Skills and Mutual Resource Exchange
+            <Text style={[styles.subHeading, { color: colors.textSecondary }]}>
+              Enter your details below to log in to your account.
             </Text>
           </View>
 
@@ -120,7 +119,7 @@ export default function LoginScreen() {
           <Card style={styles.formCard}>
             <Input
               label="Email Address"
-              placeholder="sittie.lucman@msumain.edu.ph"
+              placeholder="student@msumain.edu.ph"
               leftIcon="mail"
               keyboardType="email-address"
               autoCapitalize="none"
@@ -159,7 +158,7 @@ export default function LoginScreen() {
           {/* Bottom Link */}
           <View style={styles.bottomLinkContainer}>
             <Text style={[styles.bottomLinkText, { color: colors.onSurfaceVariant }]}>
-              Don't have an account?{' '}
+              Don&apos;t have an account?{' '}
               <Text
                 onPress={() => router.push('/auth/register')}
                 style={[styles.bottomLinkAction, { color: colors.primary }]}>
@@ -181,9 +180,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
     paddingHorizontal: Spacing.gutter,
-    paddingTop: Spacing.md,
-    paddingBottom: Spacing.xl * 2,
+    paddingVertical: Spacing.xl,
     maxWidth: 480,
     width: '100%',
     alignSelf: 'center',
@@ -193,14 +193,11 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: Spacing.md,
   },
-  iconBubble: {
-    width: 48,
-    height: 48,
-    borderRadius: BorderRadius.lg,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+  logo: {
+    width: 100,
+    height: 100,
     marginBottom: Spacing.sm,
+    resizeMode: 'cover',
   },
   mainHeading: {
     fontSize: 24,
@@ -212,6 +209,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: 'center',
     maxWidth: 290,
+    top: 2,
     lineHeight: 18,
   },
   segmentedContainer: {
