@@ -8,6 +8,9 @@
     "start:dev": "nest start --watch",
     "seed": "ts-node src/scripts/seed.ts",
     "test": "jest",
+    "test:unit": "jest --runInBand --testPathIgnorePatterns=e2e",
+    "test:e2e": "jest tests/e2e --runInBand",
+    "test:performance": "k6 run tests/performance/marketplace.js",
     "format": "prettier --write \"src/**/*.ts\" \"tests/**/*.ts\"",
     "format:check": "prettier --check \"src/**/*.ts\" \"tests/**/*.ts\""
   },
