@@ -4,12 +4,13 @@
  * login, registration, and logout workflows.
  */
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
-import { authService } from '@/api/services/auth.service';
-import { ApiError } from '@/api/core/client';
-import { Storage } from '@/api/core/storage';
-import { User, UserProfile } from '@/api/types';
-import { usersService } from '@/api/services/users.service';
+import React, { createContext, useContext, useEffect, useState } from "react";
+import { authService } from "@/api/services/auth.service";
+import { PRIVACY_NOTICE_VERSION } from "@/constants/privacy";
+import { ApiError } from "@/api/core/client";
+import { Storage } from "@/api/core/storage";
+import { User, UserProfile } from "@/api/types";
+import { usersService } from "@/api/services/users.service";
 
 interface AuthContextType {
   user: User | null;
@@ -43,6 +44,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         email: me.email,
         role: me.role,
         avatarUrl: me.avatarUrl,
+        isMsuVerified: me.isMsuVerified,
       };
       setUser(nextUser);
       await Storage.setUserCache(JSON.stringify(nextUser));
@@ -63,7 +65,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           // A malformed cache is safe to ignore; tokens remain available for retry.
         }
       }
-      setSessionError('Unable to refresh your account. Check your connection and try again.');
+      setSessionError(
+        "Unable to refresh your account. Check your connection and try again.",
+      );
     }
   };
 
@@ -71,9 +75,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     async function bootstrapSession() {
       try {
+        const [token, cachedUser] = await Promise.all([
+          Storage.getAccessToken(),
+          Storage.getUserCache(),
+        ]);
+
+        if (token && cachedUser) {
+          try {
+            setUser(JSON.parse(cachedUser) as User);
+            // A cached identity lets route guards render immediately. The
+            // authoritative request continues in the background and will
+            // clear an expired or revoked session if necessary.
+            void hydrateSession();
+            return;
+          } catch {
+            // Ignore malformed cache data and use the normal network restore.
+          }
+        }
+
         await hydrateSession();
       } catch {
-        setSessionError('Unable to restore your session. Please try again.');
+        setSessionError("Unable to restore your session. Please try again.");
       } finally {
         setIsLoading(false);
       }
@@ -99,7 +121,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         await hydrateSession();
       } catch {
-        setSessionError('Signed in, but profile details could not be loaded yet.');
+        setSessionError(
+          "Signed in, but profile details could not be loaded yet.",
+        );
       }
       return res.user;
     } finally {
@@ -110,12 +134,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const register = async (fullName: string, email: string, pass: string) => {
     setIsLoading(true);
     try {
-      const res = await authService.register({ fullName, email, password: pass });
+      const res = await authService.register({
+        fullName,
+        email,
+        password: pass,
+        hasAcceptedPrivacyNotice: true,
+        privacyNoticeVersion: PRIVACY_NOTICE_VERSION,
+      });
       setUser(res.user);
       try {
         await hydrateSession();
       } catch {
-        setSessionError('Account created, but profile details could not be loaded yet.');
+        setSessionError(
+          "Account created, but profile details could not be loaded yet.",
+        );
       }
     } finally {
       setIsLoading(false);
@@ -143,13 +175,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         email: me.email,
         role: me.role,
         avatarUrl: me.avatarUrl,
+        isMsuVerified: me.isMsuVerified,
       };
       setUser(nextUser);
       await Storage.setUserCache(JSON.stringify(nextUser));
       setProfile(me.profile);
       setSessionError(null);
     } catch (err: any) {
-      setSessionError(err?.message || 'Unable to refresh your account details.');
+      if (err instanceof ApiError && [401, 403].includes(err.statusCode)) {
+        await Storage.clearAuth();
+        setUser(null);
+        setProfile(null);
+        setSessionError(null);
+        return;
+      }
+      setSessionError(
+        err?.message || "Unable to refresh your account details.",
+      );
     }
   };
 
@@ -166,7 +208,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         refreshProfile,
         sessionError,
         retrySession,
-      }}>
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
@@ -175,8 +218,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 export function useAuth(): AuthContextType {
   const context = useContext(AuthContext);
   if (!context) {
-    throw new Error('useAuth must be used within an AuthProvider');
+    throw new Error("useAuth must be used within an AuthProvider");
   }
   return context;
 }
-

@@ -3,9 +3,9 @@
  * @description API service methods for user registration, authentication, token refresh, and logout.
  */
 
-import { client } from '../core/client';
-import { Storage } from '../core/storage';
-import { AuthResponse, LoginDto, RegisterDto } from '../types';
+import { client } from "../core/client";
+import { Storage } from "../core/storage";
+import { AuthResponse, LoginDto, RegisterDto } from "../types";
 
 export const authService = {
   /**
@@ -14,7 +14,7 @@ export const authService = {
    * @param data Registration payload matching registerSchema
    */
   async register(data: RegisterDto): Promise<AuthResponse> {
-    const response = await client.post<AuthResponse>('/auth/register', data, {
+    const response = await client.post<AuthResponse>("/auth/register", data, {
       requiresAuth: false,
     });
     await Storage.setAccessToken(response.accessToken);
@@ -29,7 +29,7 @@ export const authService = {
    * @param data Login payload matching loginSchema
    */
   async login(data: LoginDto): Promise<AuthResponse> {
-    const response = await client.post<AuthResponse>('/auth/login', data, {
+    const response = await client.post<AuthResponse>("/auth/login", data, {
       requiresAuth: false,
     });
     await Storage.setAccessToken(response.accessToken);
@@ -42,12 +42,13 @@ export const authService = {
    * Refreshes expired access token using an active refresh token.
    * @param refreshToken Cryptographic refresh token
    */
-  async refresh(refreshToken: string): Promise<{ accessToken: string; refreshToken: string }> {
-    const response = await client.post<{ accessToken: string; refreshToken: string }>(
-      '/auth/refresh',
-      { refreshToken },
-      { requiresAuth: false }
-    );
+  async refresh(
+    refreshToken: string,
+  ): Promise<{ accessToken: string; refreshToken: string }> {
+    const response = await client.post<{
+      accessToken: string;
+      refreshToken: string;
+    }>("/auth/refresh", { refreshToken }, { requiresAuth: false });
     await Storage.setAccessToken(response.accessToken);
     await Storage.setRefreshToken(response.refreshToken);
     return response;
@@ -60,7 +61,11 @@ export const authService = {
     const refreshToken = await Storage.getRefreshToken();
     if (refreshToken) {
       try {
-        await client.post('/auth/logout', { refreshToken }, { requiresAuth: true });
+        await client.post(
+          "/auth/logout",
+          { refreshToken },
+          { requiresAuth: true },
+        );
       } catch {
         // Suppress network errors during logout to guarantee client-side cleanup
       }
@@ -68,4 +73,3 @@ export const authService = {
     await Storage.clearAuth();
   },
 };
-

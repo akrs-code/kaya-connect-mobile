@@ -3,7 +3,7 @@
  * @description Authentication tokens, credentials, and payload definitions.
  */
 
-import { User } from './common.types';
+import { User } from "./common.types";
 
 export interface AuthTokens {
   accessToken: string;
@@ -18,10 +18,11 @@ export interface RegisterDto {
   fullName: string;
   email: string;
   password: string;
+  hasAcceptedPrivacyNotice: true;
+  privacyNoticeVersion: string;
 }
 
 export interface LoginDto {
   email: string;
   password: string;
 }
-

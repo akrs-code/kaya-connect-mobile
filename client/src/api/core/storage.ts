@@ -1,16 +1,17 @@
 /**
  * @file storage.ts
  * @description Cross-platform persistent token and session storage adapter.
- * Uses browser localStorage on web and an in-memory/file-safe fallback on native platforms.
+ * Uses browser localStorage on web and encrypted SecureStore on native platforms.
  */
 
-import { Platform } from 'react-native';
+import * as SecureStore from "expo-secure-store";
+import { Platform } from "react-native";
 
-const ACCESS_TOKEN_KEY = 'kc_access_token';
-const REFRESH_TOKEN_KEY = 'kc_refresh_token';
-const USER_CACHE_KEY = 'kc_user_cache';
+const ACCESS_TOKEN_KEY = "kc_access_token";
+const REFRESH_TOKEN_KEY = "kc_refresh_token";
+const USER_CACHE_KEY = "kc_user_cache";
 
-/** In-memory fallback map for environments where window.localStorage is unavailable */
+/** Used only by web runtimes without localStorage (for example SSR/tests). */
 const memoryStore = new Map<string, string>();
 
 /**
@@ -23,12 +24,18 @@ export const Storage = {
    */
   async getItem(key: string): Promise<string | null> {
     try {
-      if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
+      if (
+        Platform.OS === "web" &&
+        typeof window !== "undefined" &&
+        window.localStorage
+      ) {
         return window.localStorage.getItem(key);
       }
-      return memoryStore.get(key) ?? null;
+      if (Platform.OS === "web") return memoryStore.get(key) ?? null;
+      return await SecureStore.getItemAsync(key);
     } catch {
-      return memoryStore.get(key) ?? null;
+      // Never fall back to an unprotected native store for credentials.
+      return Platform.OS === "web" ? memoryStore.get(key) ?? null : null;
     }
   },
 
@@ -39,12 +46,21 @@ export const Storage = {
    */
   async setItem(key: string, value: string): Promise<void> {
     try {
-      if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
+      if (
+        Platform.OS === "web" &&
+        typeof window !== "undefined" &&
+        window.localStorage
+      ) {
         window.localStorage.setItem(key, value);
       }
-      memoryStore.set(key, value);
+      if (Platform.OS === "web") {
+        memoryStore.set(key, value);
+        return;
+      }
+      await SecureStore.setItemAsync(key, value);
     } catch {
-      memoryStore.set(key, value);
+      if (Platform.OS === "web") memoryStore.set(key, value);
+      else throw new Error("Secure device storage is unavailable.");
     }
   },
 
@@ -54,12 +70,21 @@ export const Storage = {
    */
   async removeItem(key: string): Promise<void> {
     try {
-      if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
+      if (
+        Platform.OS === "web" &&
+        typeof window !== "undefined" &&
+        window.localStorage
+      ) {
         window.localStorage.removeItem(key);
       }
-      memoryStore.delete(key);
+      if (Platform.OS === "web") {
+        memoryStore.delete(key);
+        return;
+      }
+      await SecureStore.deleteItemAsync(key);
     } catch {
-      memoryStore.delete(key);
+      if (Platform.OS === "web") memoryStore.delete(key);
+      else throw new Error("Secure device storage is unavailable.");
     }
   },
 
@@ -98,4 +123,3 @@ export const Storage = {
     return this.setItem(USER_CACHE_KEY, userJson);
   },
 };
-
