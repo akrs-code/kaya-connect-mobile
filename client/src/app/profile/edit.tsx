@@ -18,7 +18,6 @@ import {
 } from "react-native";
 import {
   isCloudinaryPublicUploadConfigured,
-  testCloudinaryUpload,
   uploadImageToCloudinary,
 } from "@/api/services/cloudinary.service";
 import { usersService } from "@/api/services/users.service";
@@ -158,8 +157,6 @@ function ProfileEditForm() {
   const [portfolioDescription, setPortfolioDescription] = useState("");
   const [uploadingPortfolio, setUploadingPortfolio] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
-  const [testingUpload, setTestingUpload] = useState(false);
-  const [uploadTestResult, setUploadTestResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [pendingAvatarUri, setPendingAvatarUri] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{
     id: string;
@@ -184,19 +181,6 @@ function ProfileEditForm() {
       setPortfolioDescription("");
     } catch (err: any) {
       setErrorMessage(err.message || "Unable to select this image.");
-    }
-  };
-
-  const runUploadTest = async () => {
-    setTestingUpload(true);
-    setUploadTestResult(null);
-    try {
-      const result = await testCloudinaryUpload();
-      setUploadTestResult({ ok: true, message: `Uploaded: ${result.public_id}` });
-    } catch (error) {
-      setUploadTestResult({ ok: false, message: error instanceof Error ? error.message : "Test upload failed." });
-    } finally {
-      setTestingUpload(false);
     }
   };
 
@@ -439,24 +423,8 @@ function ProfileEditForm() {
                 disabled={uploadingAvatar}
                 onPress={() => uploadAvatar("camera")}
               />
-              {__DEV__ ? (
-                <Button
-                  title="Test upload"
-                  size="sm"
-                  variant="outline"
-                  loading={testingUpload}
-                  onPress={runUploadTest}
-                />
-              ) : null}
             </View>
           </View>
-          {__DEV__ && uploadTestResult ? (
-            <InlineBanner
-              tone={uploadTestResult.ok ? "success" : "error"}
-              message={uploadTestResult.message}
-              style={{ marginTop: Spacing.sm }}
-            />
-          ) : null}
         </Card>
 
         {errorMessage ? (

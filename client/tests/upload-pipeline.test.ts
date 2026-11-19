@@ -5,7 +5,7 @@ import { fetch as expoFetch } from "expo/fetch";
 import { Platform } from "react-native";
 import { ApiError, uploadNativeFile } from "@/api/core/client";
 import { Storage } from "@/api/core/storage";
-import { testCloudinaryUpload, uploadAssetToCloudinary } from "@/api/services/cloudinary.service";
+import { uploadAssetToCloudinary } from "@/api/services/cloudinary.service";
 import { pickOpportunityAttachments } from "@/utils/opportunity-attachment";
 import { pickPortfolioImage } from "@/utils/portfolio-image";
 
@@ -154,26 +154,6 @@ describe("end-to-end client upload pipeline", () => {
     expect(append).toHaveBeenCalledWith("file", { uri, name: "scope.pdf", type: "application/pdf" });
     expect(requests[0].open).toHaveBeenCalledWith("POST", "https://api.cloudinary.com/v1_1/demo/auto/upload");
     expect(requests[0].setRequestHeader).not.toHaveBeenCalledWith("Content-Type", expect.anything());
-  });
-
-  it("tests the configured preset from Expo without reading a local file", async () => {
-    const append = setCloudinaryConfig();
-    const uploaded = {
-      secure_url: "https://res.cloudinary.com/demo/image/upload/test.jpg",
-      public_id: "test",
-      bytes: 10,
-      resource_type: "image",
-    };
-    jest.mocked(expoFetch).mockResolvedValueOnce({
-      status: 200,
-      text: async () => JSON.stringify(uploaded),
-    } as Awaited<ReturnType<typeof expoFetch>>);
-
-    await expect(testCloudinaryUpload()).resolves.toEqual(uploaded);
-    expect(File).not.toHaveBeenCalled();
-    expect(append).toHaveBeenCalledWith("file", expect.stringMatching(/^https:\/\/upload\.wikimedia\.org\//));
-    expect(append).toHaveBeenCalledWith("upload_preset", "upload");
-    expect(expoFetch).toHaveBeenCalledWith("https://api.cloudinary.com/v1_1/demo/image/upload", expect.objectContaining({ method: "POST" }));
   });
 
   it("uploads the picker JPEG without reopening its native URI", async () => {

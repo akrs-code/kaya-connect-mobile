@@ -75,7 +75,7 @@ export async function uploadAssetToCloudinary(
     file?: Blob;
     size?: number;
     jpegBase64?: string;
-  } | { remoteImageUrl: string },
+  },
   folder?: string,
 ): Promise<CloudinaryUpload> {
   const cloudName = getCloudName();
@@ -86,10 +86,7 @@ export async function uploadAssetToCloudinary(
     );
   }
 
-  const remoteImageUrl = typeof asset !== "string" && "remoteImageUrl" in asset
-    ? asset.remoteImageUrl
-    : undefined;
-  const file = typeof asset === "string" ? { uri: asset } : "uri" in asset ? asset : { uri: "" };
+  const file = typeof asset === "string" ? { uri: asset } : asset;
   const jpegBase64 = file.jpegBase64;
   if (jpegBase64) {
     const padding = jpegBase64.endsWith("==") ? 2 : jpegBase64.endsWith("=") ? 1 : 0;
@@ -97,7 +94,7 @@ export async function uploadAssetToCloudinary(
       throw new Error(MAX_FILE_SIZE_MESSAGE);
     }
   }
-  const resourceType = remoteImageUrl || jpegBase64 ? "image" : "auto";
+  const resourceType = jpegBase64 ? "image" : "auto";
   const url = `https://api.cloudinary.com/v1_1/${cloudName}/${resourceType}/upload`;
   if ((file.file?.size ?? file.size ?? 0) > MAX_BYTES) {
     throw new Error(MAX_FILE_SIZE_MESSAGE);
@@ -112,9 +109,7 @@ export async function uploadAssetToCloudinary(
     useUriMultipart = true;
   };
   try {
-    if (remoteImageUrl) {
-      form.append("file", remoteImageUrl);
-    } else if (jpegBase64) {
+    if (jpegBase64) {
       form.append("file", `data:image/jpeg;base64,${jpegBase64}`);
     } else if (Platform.OS === "web") {
       await withTimeout(UPLOAD_TIMEOUT_MS, TIMEOUT_MESSAGE, (signal) =>
@@ -156,7 +151,7 @@ export async function uploadAssetToCloudinary(
         } catch (error) {
           // Expo may reject a picker URI before it sends any request. React Native
           // can open the same URI through the OS with explicit filename and MIME.
-          if (remoteImageUrl || jpegBase64 || Platform.OS === "web" || !isUnreadableUpload(error)) throw error;
+          if (jpegBase64 || Platform.OS === "web" || !isUnreadableUpload(error)) throw error;
           await prepareUriMultipart(signal);
           return postUploadForm(url, form, {}, signal);
         }
@@ -218,12 +213,6 @@ export async function uploadAssetToCloudinary(
 
 /** Kept for existing avatar and portfolio callers. */
 export const uploadImageToCloudinary = uploadAssetToCloudinary;
-
-export function testCloudinaryUpload() {
-  return uploadAssetToCloudinary({
-    remoteImageUrl: "https://upload.wikimedia.org/wikipedia/commons/a/a3/June_odd-eyed-cat_cropped.jpg",
-  });
-}
 
 export function optimizedCloudinaryImage(
   publicId: string,
