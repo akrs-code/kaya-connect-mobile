@@ -1,82 +1,68 @@
-import * as ImagePicker from 'expo-image-picker';
+import * as ImagePicker from "expo-image-picker";
+import { Platform } from "react-native";
+import { requestPhotoPermission } from "./photo-permission";
+import { resolveUploadMimeType, uploadFileName } from "./upload-file";
+import { MAX_BYTES, MAX_FILE_SIZE_MESSAGE } from "./upload-limits";
 
-export const MAX_PORTFOLIO_FILE_SIZE = 5 * 1024 * 1024;
+export const MAX_PORTFOLIO_FILE_SIZE = MAX_BYTES;
 export const MAX_PORTFOLIO_ITEMS = 10;
 
-export type PortfolioImageSource = 'library' | 'camera';
+export type PortfolioImageSource = "library" | "camera";
 
 export interface SelectedPortfolioImage {
   uri: string;
   fileName: string;
-  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+  mimeType: "image/jpeg" | "image/png" | "image/webp";
   fileSize?: number;
+  file?: Blob;
+  jpegBase64?: string;
 }
-
-const allowedMimeTypes = new Set<SelectedPortfolioImage['mimeType']>([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-]);
-
-function inferMimeType(fileName?: string | null): SelectedPortfolioImage['mimeType'] | null {
-  const extension = fileName?.split('.').pop()?.toLowerCase();
-  if (extension === 'jpg' || extension === 'jpeg') return 'image/jpeg';
-  if (extension === 'png') return 'image/png';
-  if (extension === 'webp') return 'image/webp';
-  return null;
-}
-
-export async function pickPortfolioImage(source: PortfolioImageSource): Promise<SelectedPortfolioImage | null> {
-  const permission = source === 'camera'
-    ? await ImagePicker.requestCameraPermissionsAsync()
-    : await ImagePicker.requestMediaLibraryPermissionsAsync();
-
-  if (!permission.granted) {
-    throw new Error(`Photo ${source === 'camera' ? 'camera' : 'library'} permission is required to add a portfolio sample.`);
-  }
+/**
+ * Prompts camera/library photo selection with permission checks, empty/oversize validation,
+ * and MIME/extension normalization.
+ */
+export async function pickPortfolioImage(
+  source: PortfolioImageSource,
+  includeUploadData = false,
+): Promise<SelectedPortfolioImage | null> {
+  await requestPhotoPermission(source);
 
   const options: ImagePicker.ImagePickerOptions = {
-    mediaTypes: ['images'],
+    mediaTypes: ["images"],
     allowsEditing: false,
-    quality: 0.9,
+    ...(includeUploadData && Platform.OS !== "web" ? { base64: true, quality: 0.8 } : {}),
   };
-  const result = source === 'camera'
-    ? await ImagePicker.launchCameraAsync(options)
-    : await ImagePicker.launchImageLibraryAsync(options);
+  const result =
+    source === "camera"
+      ? await ImagePicker.launchCameraAsync(options)
+      : await ImagePicker.launchImageLibraryAsync(options);
 
   if (result.canceled || !result.assets?.[0]) return null;
 
   const asset = result.assets[0];
-  const mimeType = asset.mimeType && allowedMimeTypes.has(asset.mimeType as SelectedPortfolioImage['mimeType'])
-    ? asset.mimeType as SelectedPortfolioImage['mimeType']
-    : inferMimeType(asset.fileName);
-
-  if (!mimeType) throw new Error('Choose a JPEG, PNG, or WebP image.');
-  if (asset.fileSize && asset.fileSize > MAX_PORTFOLIO_FILE_SIZE) {
-    throw new Error('Choose an image smaller than 5 MB.');
+  const webFile = (asset as { file?: Blob }).file;
+  const resolvedSize = asset.fileSize ?? webFile?.size;
+  if (resolvedSize === 0) {
+    throw new Error("Selected image is empty. Choose a valid JPEG, PNG, or WebP image.");
+  }
+  if (resolvedSize && resolvedSize > MAX_PORTFOLIO_FILE_SIZE) {
+    throw new Error(MAX_FILE_SIZE_MESSAGE);
   }
 
-  const extension = mimeType === 'image/jpeg' ? 'jpg' : mimeType.split('/')[1];
+  const mimeType = resolveUploadMimeType(
+    asset.mimeType || webFile?.type,
+    asset.fileName,
+    asset.uri,
+  );
+  if (!mimeType || mimeType === "application/pdf") {
+    throw new Error("Choose a JPEG, PNG, or WebP image.");
+  }
   return {
     uri: asset.uri,
-    fileName: asset.fileName || `portfolio-${Date.now()}.${extension}`,
+    fileName: uploadFileName(asset.fileName, mimeType, "image"),
     mimeType,
-    fileSize: asset.fileSize,
+    fileSize: resolvedSize,
+    ...(options.base64 && asset.base64 ? { jpegBase64: asset.base64 } : {}),
+    ...(webFile ? { file: webFile } : {}),
   };
-}
-
-export function createPortfolioFormData(
-  image: SelectedPortfolioImage,
-  title: string,
-  description?: string,
-): FormData {
-  const formData = new FormData();
-  formData.append('title', title.trim());
-  if (description?.trim()) formData.append('description', description.trim());
-  formData.append('image', {
-    uri: image.uri,
-    name: image.fileName,
-    type: image.mimeType,
-  } as any);
-  return formData;
 }
