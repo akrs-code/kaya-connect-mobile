@@ -3,16 +3,18 @@
  * @description Common identity, role, and API error contract definitions.
  */
 
-export type UserRole = 'user' | 'admin';
-export type AccountStatus = 'active' | 'suspended' | 'deactivated';
+export type UserRole = "user" | "admin";
+export type AccountStatus = "active" | "suspended" | "deactivated";
 
 export interface User {
   id: string;
+  _id?: string;
   fullName: string;
   email: string;
   role: UserRole;
   accountStatus?: AccountStatus;
   avatarUrl?: string;
+  isMsuVerified?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -22,4 +24,3 @@ export interface ApiErrorResponse {
   message: string | string[];
   error?: string;
 }
-
