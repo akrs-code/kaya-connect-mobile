@@ -1,24 +1,31 @@
 /**
  * @file button.tsx
- * @description Standardized button component with primary, secondary, outline, and ghost variants,
+ * @description Standardized button component with primary, secondary, outline, blueOutline, ghost, and danger variants,
  * loading state spinner, and icon slots.
  */
 
-import React from 'react';
+import React from "react";
 import {
   ActivityIndicator,
+  StyleProp,
   StyleSheet,
   Text,
   TouchableOpacity,
   TouchableOpacityProps,
-  useColorScheme,
   ViewStyle,
-} from 'react-native';
-import { BorderRadius, Colors, Spacing } from '@/constants/theme';
-import { Icon } from './icon';
+} from "react-native";
+import { BorderRadius, Spacing, TouchTarget } from "@/constants/theme";
+import { useTheme } from "@/hooks/use-theme";
+import { Icon } from "./icon";
 
-export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
-export type ButtonSize = 'sm' | 'md' | 'lg';
+export type ButtonVariant =
+  | "primary"
+  | "secondary"
+  | "outline"
+  | "blueOutline"
+  | "ghost"
+  | "danger";
+export type ButtonSize = "sm" | "md" | "lg";
 
 export interface ButtonProps extends TouchableOpacityProps {
   title: string;
@@ -27,13 +34,16 @@ export interface ButtonProps extends TouchableOpacityProps {
   loading?: boolean;
   leftIcon?: string;
   rightIcon?: string;
-  style?: ViewStyle | ViewStyle[];
+  style?: StyleProp<ViewStyle>;
 }
 
+/**
+ * Standardized accessible button enforcing at least 44px height across all sizes.
+ */
 export function Button({
   title,
-  variant = 'primary',
-  size = 'lg',
+  variant = "primary",
+  size = "lg",
   loading = false,
   leftIcon,
   rightIcon,
@@ -41,20 +51,20 @@ export function Button({
   style,
   ...rest
 }: ButtonProps) {
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
+  const colors = useTheme();
 
   const getBackgroundColor = () => {
     if (disabled) return colors.surfaceSecondary;
     switch (variant) {
-      case 'primary':
+      case "primary":
         return colors.primaryContainer;
-      case 'secondary':
+      case "secondary":
         return colors.surfaceSecondary;
-      case 'outline':
-      case 'ghost':
-        return 'transparent';
-      case 'danger':
+      case "outline":
+      case "blueOutline":
+      case "ghost":
+        return "transparent";
+      case "danger":
         return colors.error;
     }
   };
@@ -62,53 +72,79 @@ export function Button({
   const getTextColor = () => {
     if (disabled) return colors.outline;
     switch (variant) {
-      case 'primary':
-      case 'danger':
+      case "primary":
+      case "danger":
         return colors.onPrimary;
-      case 'secondary':
+      case "secondary":
+      case "outline":
         return colors.onSurface;
-      case 'outline':
-        return colors.onSurface;
-      case 'ghost':
+      case "blueOutline":
+      case "ghost":
         return colors.primary;
     }
   };
 
   const getBorderColor = () => {
-    if (variant === 'outline') {
-      return colors.border;
+    if (variant === "outline") {
+      return disabled ? colors.outline : colors.border;
     }
-    return 'transparent';
+    if (variant === "blueOutline") {
+      return disabled ? colors.outline : colors.primary;
+    }
+    return "transparent";
   };
 
   const textColor = getTextColor();
+  const isOutlined = variant === "outline" || variant === "blueOutline";
 
   return (
     <TouchableOpacity
       accessibilityRole="button"
+      accessibilityState={{
+        disabled: Boolean(disabled || loading),
+        busy: loading,
+      }}
       disabled={disabled || loading}
-      activeOpacity={0.85}
+      activeOpacity={0.78}
       style={[
         styles.base,
         styles[size],
         {
           backgroundColor: getBackgroundColor(),
           borderColor: getBorderColor(),
-          borderWidth: variant === 'outline' ? 1 : 0,
+          borderWidth: isOutlined ? 1 : 0,
           opacity: disabled ? 0.6 : 1,
         },
         style,
       ]}
-      {...rest}>
+      {...rest}
+    >
       {loading ? (
         <ActivityIndicator color={textColor} size="small" />
       ) : (
         <>
-          {leftIcon && <Icon name={leftIcon} size={18} color={textColor} style={styles.leftIcon} />}
-          <Text style={[styles.text, styles[`${size}Text`], { color: textColor }]}>{title}</Text>
-          {rightIcon && (
-            <Icon name={rightIcon} size={18} color={textColor} style={styles.rightIcon} />
-          )}
+          {leftIcon ? (
+            <Icon
+              name={leftIcon}
+              size={18}
+              color={textColor}
+              style={styles.leftIcon}
+            />
+          ) : null}
+          <Text
+            numberOfLines={1}
+            style={[styles.text, styles[`${size}Text`], { color: textColor }]}
+          >
+            {title}
+          </Text>
+          {rightIcon ? (
+            <Icon
+              name={rightIcon}
+              size={18}
+              color={textColor}
+              style={styles.rightIcon}
+            />
+          ) : null}
         </>
       )}
     </TouchableOpacity>
@@ -117,29 +153,32 @@ export function Button({
 
 const styles = StyleSheet.create({
   base: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: BorderRadius.lg,
+    alignItems: "center",
+    borderRadius: BorderRadius.md,
+    flexDirection: "row",
+    justifyContent: "center",
+    minWidth: TouchTarget.minSize,
   },
   sm: {
-    minHeight: 44,
-    paddingVertical: Spacing.xs + 2,
+    minHeight: TouchTarget.minSize,
     paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.xs + 2,
   },
   md: {
-    minHeight: 44,
-    paddingVertical: Spacing.sm + 2,
+    minHeight: TouchTarget.minSize,
     paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm + 2,
   },
   lg: {
-    paddingVertical: Spacing.md,
+    minHeight: TouchTarget.controlHeight,
     paddingHorizontal: Spacing.lg,
-    minHeight: 48,
+    paddingVertical: Spacing.md,
   },
   text: {
-    fontWeight: '600',
-    textAlign: 'center',
+    flexShrink: 1,
+    fontWeight: "700",
+    letterSpacing: -0.1,
+    textAlign: "center",
   },
   smText: {
     fontSize: 13,
@@ -157,4 +196,3 @@ const styles = StyleSheet.create({
     marginLeft: Spacing.xs + 2,
   },
 });
-

@@ -1,16 +1,35 @@
 /**
  * @file top-app-bar.tsx
- * @description Standardized navigation header bar displaying back button, brand title, and action buttons.
+ * @description Standardized navigation header bar displaying back button, brand title, and action buttons
+ * with safe-area-aware mobile bottom-sheet menus for notifications and profile actions.
  */
 
-import { useRouter } from 'expo-router';
-import React from 'react';
-import { Modal, Platform, Pressable, StyleSheet, Text, TouchableOpacity, useColorScheme, View } from 'react-native';
-import { BorderRadius, Colors, Spacing } from '@/constants/theme';
-import { useAuth } from '@/context/auth-context';
-import { notificationsService } from '@/api/services/notifications.service';
-import { Notification } from '@/api/types';
-import { Icon } from './icon';
+import { useRouter } from "expo-router";
+import React from "react";
+import {
+  Platform,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { notificationsService } from "@/api/services/notifications.service";
+import { Notification } from "@/api/types";
+import {
+  BorderRadius,
+  MaxContentWidth,
+  Spacing,
+  TouchTarget,
+  Typography,
+  ZIndex,
+} from "@/constants/theme";
+import { useAuth } from "@/context/auth-context";
+import { useTheme } from "@/hooks/use-theme";
+import { Avatar } from "./avatar";
+import { BottomSheet } from "./bottom-sheet";
+import { Button } from "./button";
+import { EmptyState } from "./empty-state";
+import { Icon } from "./icon";
 
 export interface TopAppBarProps {
   title?: string;
@@ -22,64 +41,101 @@ export interface TopAppBarProps {
   rightAction?: React.ReactNode;
 }
 
+/**
+ * Standardized top navigation bar with 44x44px action buttons and thumb-friendly
+ * BottomSheet menus for notifications and account actions.
+ */
 export function AppHeader({
-  title = 'KayaConnect',
+  title = "KayaConnect",
   showBack = true,
   onBack,
   showNotifications = true,
   rightAction,
 }: TopAppBarProps) {
   const router = useRouter();
-  const { isAuthenticated } = useAuth();
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
-  const [notificationMenuVisible, setNotificationMenuVisible] = React.useState(false);
-  const [recentNotifications, setRecentNotifications] = React.useState<Notification[]>([]);
+  const { isAuthenticated, logout, user } = useAuth();
+  const colors = useTheme();
+  const [notificationMenuVisible, setNotificationMenuVisible] =
+    React.useState(false);
+  const [profileMenuVisible, setProfileMenuVisible] = React.useState(false);
+  const [recentNotifications, setRecentNotifications] = React.useState<
+    Notification[]
+  >([]);
   const notificationTriggerRef = React.useRef<any>(null);
+
+  const loadNotifications = React.useCallback(() => {
+    if (!isAuthenticated) return;
+    notificationsService
+      .list()
+      .then(setRecentNotifications)
+      .catch(() => setRecentNotifications([]));
+  }, [isAuthenticated]);
 
   const closeNotificationMenu = React.useCallback(() => {
     setNotificationMenuVisible(false);
-    if (Platform.OS === 'web') notificationTriggerRef.current?.focus?.();
+    if (Platform.OS === "web") notificationTriggerRef.current?.focus?.();
+  }, []);
+
+  const closeProfileMenu = React.useCallback(() => {
+    setProfileMenuVisible(false);
   }, []);
 
   React.useEffect(() => {
-    if (!notificationMenuVisible) return;
-    notificationsService.list().then((items) => setRecentNotifications(items.slice(0, 3))).catch(() => setRecentNotifications([]));
-  }, [notificationMenuVisible]);
+    loadNotifications();
+    const refresh = setInterval(loadNotifications, 30_000);
+    return () => clearInterval(refresh);
+  }, [loadNotifications]);
 
   React.useEffect(() => {
-    if (!notificationMenuVisible || Platform.OS !== 'web') return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closeNotificationMenu();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [closeNotificationMenu, notificationMenuVisible]);
+    if (notificationMenuVisible) loadNotifications();
+  }, [loadNotifications, notificationMenuVisible]);
 
   const handleBack = () => {
     if (onBack) {
       onBack();
     } else if (router.canGoBack()) {
       router.back();
+    } else {
+      router.replace("/");
     }
   };
 
+  const handleLogout = async () => {
+    closeProfileMenu();
+    closeNotificationMenu();
+    await logout();
+    router.replace("/auth/login");
+  };
+
+  const unreadCount = recentNotifications.filter((item) => !item.read).length;
+
   return (
-    <View style={[styles.container, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
+    <View
+      style={[
+        styles.container,
+        { backgroundColor: colors.surface, borderBottomColor: colors.border },
+      ]}
+    >
       <View style={styles.content}>
         {showBack ? (
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel="Go back"
             onPress={handleBack}
-            style={[styles.iconButton, { backgroundColor: 'transparent' }]}>
+            style={styles.iconButton}
+          >
             <Icon name="arrow_back" size={22} color={colors.primary} />
           </TouchableOpacity>
         ) : (
           <View style={styles.spacer} />
         )}
 
-        <Text style={[styles.title, { color: colors.primary }]}>{title}</Text>
+        <Text
+          numberOfLines={1}
+          style={[styles.title, { color: colors.onSurface }]}
+        >
+          {title}
+        </Text>
 
         <View style={styles.rightActions}>
           {rightAction}
@@ -87,32 +143,162 @@ export function AppHeader({
             <TouchableOpacity
               ref={notificationTriggerRef}
               accessibilityRole="button"
-              accessibilityLabel="Notifications"
+              accessibilityLabel={`${unreadCount} unread notifications`}
               onPress={() => setNotificationMenuVisible(true)}
-              style={styles.iconButton}>
+              style={styles.iconButton}
+            >
               <Icon name="notifications" size={20} color={colors.primary} />
+              {unreadCount > 0 ? (
+                <View
+                  style={[
+                    styles.notificationCount,
+                    { backgroundColor: colors.error },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.notificationCountText,
+                      { color: colors.onPrimary },
+                    ]}
+                  >
+                    {Math.min(99, unreadCount)}
+                  </Text>
+                </View>
+              ) : null}
+            </TouchableOpacity>
+          ) : null}
+          {isAuthenticated ? (
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Open profile menu"
+              onPress={() => setProfileMenuVisible(true)}
+              style={styles.iconButton}
+            >
+              <Avatar name={user?.fullName} uri={user?.avatarUrl} size={30} />
             </TouchableOpacity>
           ) : null}
         </View>
       </View>
-      <Modal transparent visible={notificationMenuVisible} animationType="fade" onRequestClose={closeNotificationMenu}>
-        <Pressable style={styles.notificationOverlay} onPress={closeNotificationMenu}>
-          <Pressable accessibilityRole="dialog" accessibilityViewIsModal style={[styles.notificationMenu, { backgroundColor: colors.surface, borderColor: colors.border }]} onPress={(event) => event.stopPropagation()}>
-            <View style={styles.notificationHeader}>
-              <Text style={[styles.notificationTitle, { color: colors.onSurface }]}>Notifications</Text>
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close notifications" onPress={closeNotificationMenu} style={styles.notificationClose}>
-                <Icon name="close" size={18} color={colors.onSurfaceVariant} />
+
+      <BottomSheet
+        visible={notificationMenuVisible}
+        onClose={closeNotificationMenu}
+        title="Notifications"
+        subtitle={
+          unreadCount > 0
+            ? `${unreadCount} unread notification${unreadCount === 1 ? "" : "s"}`
+            : undefined
+        }
+        footer={
+          <Button
+            title="View all notifications"
+            variant="outline"
+            size="md"
+            rightIcon="arrow_forward"
+            onPress={() => {
+              closeNotificationMenu();
+              router.push("/notifications");
+            }}
+          />
+        }
+      >
+        {recentNotifications.length ? (
+          <View style={styles.notificationList}>
+            {recentNotifications.slice(0, 5).map((notification) => (
+              <TouchableOpacity
+                key={notification._id}
+                accessibilityRole="button"
+                onPress={() => {
+                  closeNotificationMenu();
+                  router.push("/notifications");
+                }}
+                style={[
+                  styles.notificationItem,
+                  {
+                    backgroundColor: notification.read
+                      ? colors.surface
+                      : colors.paidBg,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Text
+                  numberOfLines={2}
+                  style={[
+                    styles.notificationDescription,
+                    {
+                      color: notification.read
+                        ? colors.onSurfaceVariant
+                        : colors.onSurface,
+                      fontWeight: notification.read ? "400" : "600",
+                    },
+                  ]}
+                >
+                  {notification.message}
+                </Text>
               </TouchableOpacity>
-            </View>
-            {recentNotifications.length ? recentNotifications.map((notification) => (
-              <Text key={notification._id} numberOfLines={2} style={[styles.notificationDescription, { color: notification.read ? colors.onSurfaceVariant : colors.onSurface }]}>{notification.message}</Text>
-            )) : <Text style={[styles.notificationDescription, { color: colors.onSurfaceVariant }]}>You have no recent notifications.</Text>}
-            <TouchableOpacity onPress={() => { closeNotificationMenu(); router.push('/notifications'); }} style={styles.viewAllButton}>
-              <Text style={[styles.viewAllText, { color: colors.primary }]}>View all</Text>
-            </TouchableOpacity>
-          </Pressable>
-        </Pressable>
-      </Modal>
+            ))}
+          </View>
+        ) : (
+          <EmptyState
+            compact
+            icon="notifications"
+            description="You have no recent notifications."
+          />
+        )}
+      </BottomSheet>
+
+      <BottomSheet
+        visible={profileMenuVisible}
+        onClose={closeProfileMenu}
+        title={user?.fullName || "Account"}
+        subtitle={user?.email}
+        scrollable={false}
+      >
+        <View style={styles.profileMenuList}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Open profile"
+            onPress={() => {
+              closeProfileMenu();
+              router.push(
+                user?.role === "admin" ? "/admin/account" : "/profile",
+              );
+            }}
+            style={[
+              styles.menuItem,
+              {
+                backgroundColor: colors.surfaceSecondary,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <Icon name="person" size={20} color={colors.primary} />
+            <Text style={[styles.menuItemText, { color: colors.onSurface }]}>
+              Profile
+            </Text>
+            <Icon name="chevron_right" size={18} color={colors.outline} />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Log out"
+            onPress={handleLogout}
+            style={[
+              styles.menuItem,
+              {
+                backgroundColor: colors.alertBg,
+                borderColor: colors.errorContainer,
+              },
+            ]}
+          >
+            <Icon name="logout" size={20} color={colors.alertText} />
+            <Text style={[styles.menuItemText, { color: colors.alertText }]}>
+              Log out
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </BottomSheet>
     </View>
   );
 }
@@ -120,55 +306,88 @@ export function AppHeader({
 const styles = StyleSheet.create({
   container: {
     borderBottomWidth: 1,
-    height: 56,
-    zIndex: 40,
+    minHeight: 60,
+    zIndex: ZIndex.header,
   },
   content: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: Spacing.lg,
-    height: 56,
-    maxWidth: 480,
-    width: '100%',
-    alignSelf: 'center',
+    alignItems: "center",
+    alignSelf: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    maxWidth: MaxContentWidth,
+    minHeight: 60,
+    paddingHorizontal: Spacing.md,
+    width: "100%",
   },
   iconButton: {
-    padding: Spacing.xs,
+    alignItems: "center",
     borderRadius: BorderRadius.md,
-    justifyContent: 'center',
-    alignItems: 'center',
-    minWidth: 44,
-    minHeight: 44,
+    justifyContent: "center",
+    minHeight: TouchTarget.minSize,
+    minWidth: TouchTarget.minSize,
+    padding: Spacing.xs,
   },
+  notificationCount: {
+    alignItems: "center",
+    borderRadius: BorderRadius.full,
+    height: 18,
+    justifyContent: "center",
+    minWidth: 18,
+    paddingHorizontal: 4,
+    position: "absolute",
+    right: 2,
+    top: 4,
+  },
+  notificationCountText: { fontSize: 10, fontWeight: "700" },
   title: {
     flex: 1,
-    fontSize: 18,
-    fontWeight: '600',
-    letterSpacing: -0.2,
-    marginHorizontal: Spacing.sm,
-    textAlign: 'center',
+    fontSize: 17,
+    fontWeight: "700",
+    letterSpacing: -0.35,
+    marginHorizontal: Spacing.xs,
+    textAlign: "center",
   },
   rightActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    minWidth: 36,
-    justifyContent: 'flex-end',
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 2,
+    justifyContent: "flex-end",
+    minWidth: TouchTarget.minSize,
   },
   spacer: {
-    width: 44,
+    width: TouchTarget.minSize,
   },
-  notificationOverlay: { flex: 1, backgroundColor: 'rgba(15,23,42,0.16)', alignItems: 'flex-end', paddingTop: 76, paddingHorizontal: Spacing.gutter },
-  notificationMenu: { borderRadius: BorderRadius.lg, borderWidth: 1, elevation: 3, gap: Spacing.sm, maxWidth: 320, padding: Spacing.md, shadowColor: '#0F172A', shadowOpacity: 0.1, shadowRadius: 10, width: '100%' },
-  notificationHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
-  notificationTitle: { fontSize: 15, fontWeight: '700' },
-  notificationClose: { alignItems: 'center', height: 44, justifyContent: 'center', marginRight: -Spacing.xs, width: 44 },
-  notificationDescription: { fontSize: 13, lineHeight: 18 },
-  viewAllButton: { alignItems: 'flex-end', justifyContent: 'center', minHeight: 28 },
-  viewAllText: { fontSize: 13, fontWeight: '700' },
+  notificationList: {
+    gap: Spacing.xs,
+  },
+  notificationItem: {
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    justifyContent: "center",
+    minHeight: TouchTarget.minSize,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+  },
+  notificationDescription: {
+    ...Typography.caption,
+  },
+  profileMenuList: {
+    gap: Spacing.sm,
+  },
+  menuItem: {
+    alignItems: "center",
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: Spacing.sm,
+    minHeight: TouchTarget.comfortable,
+    paddingHorizontal: Spacing.md,
+  },
+  menuItemText: {
+    ...Typography.bodyStrong,
+    flex: 1,
+  },
 });
 
 /** @deprecated Use AppHeader for new screens. */
 export const TopAppBar = AppHeader;
-

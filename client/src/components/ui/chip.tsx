@@ -3,76 +3,76 @@
  * @description Standardized interactive chip supporting selection toggles, removable tags, and weekly schedule day selectors.
  */
 
-import React from 'react';
-import {
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  useColorScheme,
-  View,
-} from 'react-native';
-import { BorderRadius, Colors, Spacing } from '@/constants/theme';
-import { Icon } from './icon';
+import React from "react";
+import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { BorderRadius, Spacing, TouchTarget } from "@/constants/theme";
+import { useTheme } from "@/hooks/use-theme";
+import { Icon } from "./icon";
 
 export interface ChipProps {
   label: string;
   selected?: boolean;
   onPress?: () => void;
   onRemove?: () => void;
-  variant?: 'filter' | 'tag' | 'day';
+  variant?: "filter" | "tag" | "day";
   subLabel?: string;
   icon?: string;
 }
 
+/**
+ * Interactive chip supporting filter selection, removable tags, and weekly schedule day buttons,
+ * each enforcing a minimum 44px touch height.
+ */
 export function Chip({
   label,
   selected = false,
   onPress,
   onRemove,
-  variant = 'filter',
+  variant = "filter",
   subLabel,
   icon,
 }: ChipProps) {
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
+  const colors = useTheme();
 
-  // Day of week chip in Step 3 schedule selector
-  if (variant === 'day') {
+  if (variant === "day") {
     return (
       <TouchableOpacity
         accessibilityRole="checkbox"
         accessibilityState={{ checked: selected }}
+        accessibilityLabel={subLabel ? `${label} (${subLabel})` : label}
         activeOpacity={0.8}
         onPress={onPress}
         style={[
           styles.dayChip,
           {
-            backgroundColor: selected ? colors.primaryContainer : colors.surface,
-            borderColor: selected ? colors.primaryContainer : colors.border,
+            backgroundColor: selected ? colors.paidBg : colors.surface,
+            borderColor: selected ? colors.primary : colors.border,
           },
-        ]}>
-        {subLabel && (
+        ]}
+      >
+        {subLabel ? (
           <Text
             style={[
               styles.daySubLabel,
-              { color: selected ? colors.onPrimary : colors.outline },
-            ]}>
+              { color: selected ? colors.primary : colors.outline },
+            ]}
+          >
             {subLabel}
           </Text>
-        )}
+        ) : null}
         <Text
           style={[
             styles.dayLabel,
-            { color: selected ? colors.onPrimary : colors.onSurfaceVariant },
-          ]}>
+            { color: selected ? colors.primary : colors.onSurfaceVariant },
+          ]}
+        >
           {label}
         </Text>
       </TouchableOpacity>
     );
   }
 
-  // Removable tag (e.g. custom skill tags)
-  if (variant === 'tag') {
+  if (variant === "tag") {
     return (
       <View
         style={[
@@ -81,22 +81,26 @@ export function Chip({
             backgroundColor: colors.paidBg,
             borderColor: colors.border,
           },
-        ]}>
-        <Text style={[styles.tagText, { color: colors.paidText }]}>{label}</Text>
-        {onRemove && (
+        ]}
+      >
+        <Text style={[styles.tagText, { color: colors.paidText }]} numberOfLines={1}>
+          {label}
+        </Text>
+        {onRemove ? (
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel={`Remove ${label}`}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             onPress={onRemove}
-            style={styles.removeButton}>
-            <Icon name="close" size={13} color={colors.paidText} />
+            style={styles.removeButton}
+          >
+            <Icon name="close" size={14} color={colors.paidText} />
           </TouchableOpacity>
-        )}
+        ) : null}
       </View>
     );
   }
 
-  // Interactive category / skill filter chip
   return (
     <TouchableOpacity
       accessibilityRole="checkbox"
@@ -106,24 +110,26 @@ export function Chip({
       style={[
         styles.filterChip,
         {
-          backgroundColor: selected ? colors.primaryContainer : colors.surface,
-          borderColor: selected ? colors.primaryContainer : colors.border,
+          backgroundColor: selected ? colors.paidBg : colors.surface,
+          borderColor: selected ? colors.primary : colors.border,
         },
-      ]}>
+      ]}
+    >
       <Icon
-        name={selected ? 'check' : icon || 'add'}
+        name={selected ? "check" : icon || "add"}
         size={15}
-        color={selected ? colors.onPrimary : colors.outline}
+        color={selected ? colors.primary : colors.outline}
         style={styles.chipIcon}
       />
       <Text
         style={[
           styles.filterLabel,
           {
-            color: selected ? colors.onPrimary : colors.onSurface,
-            fontWeight: selected ? '600' : '500',
+            color: selected ? colors.primary : colors.onSurface,
+            fontWeight: selected ? "600" : "500",
           },
-        ]}>
+        ]}
+      >
         {label}
       </Text>
     </TouchableOpacity>
@@ -132,14 +138,15 @@ export function Chip({
 
 const styles = StyleSheet.create({
   filterChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: Spacing.xs + 3,
-    paddingHorizontal: Spacing.md,
+    alignItems: "center",
     borderRadius: BorderRadius.full,
     borderWidth: 1,
-    marginRight: Spacing.xs + 2,
+    flexDirection: "row",
     marginBottom: Spacing.xs + 2,
+    marginRight: Spacing.xs + 2,
+    minHeight: TouchTarget.minSize,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
   },
   chipIcon: {
     marginRight: Spacing.xs,
@@ -148,31 +155,38 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   tag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: Spacing.xs,
-    paddingHorizontal: Spacing.sm + 2,
+    alignItems: "center",
     borderRadius: BorderRadius.md,
     borderWidth: 1,
-    marginRight: Spacing.xs,
+    flexDirection: "row",
     marginBottom: Spacing.xs,
+    marginRight: Spacing.xs,
+    minHeight: TouchTarget.minSize,
+    paddingLeft: Spacing.md,
+    paddingRight: Spacing.xs,
   },
   tagText: {
-    fontSize: 12,
-    fontWeight: '500',
+    flexShrink: 1,
+    fontSize: 13,
+    fontWeight: "600",
     marginRight: Spacing.xs,
+    maxWidth: 200,
   },
   removeButton: {
-    padding: 2,
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: TouchTarget.minSize,
+    minWidth: TouchTarget.minSize,
   },
   dayChip: {
-    flex: 1,
-    paddingVertical: Spacing.sm,
+    alignItems: "center",
     borderRadius: BorderRadius.md,
     borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    flex: 1,
+    justifyContent: "center",
     minHeight: 52,
+    minWidth: TouchTarget.minSize,
+    paddingVertical: Spacing.sm,
   },
   daySubLabel: {
     fontSize: 11,
@@ -180,7 +194,6 @@ const styles = StyleSheet.create({
   },
   dayLabel: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: "700",
   },
 });
-

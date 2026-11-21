@@ -1,9 +1,18 @@
 :root {
   color-scheme: light;
-  background: #F8FAFC;
-  color: #0F172A;
+  --color-canvas: #ffffff;
+  --color-on-surface: #0f172a;
+  --color-surface: #ffffff;
+  --color-surface-secondary: #f1f5f9;
+  --color-border: #e2e8f0;
+  --color-primary: #2563eb;
+  --color-primary-hover: #1d4ed8;
+  --color-splash-start: #3c9ffe;
+  --color-splash-end: #0274df;
+  background: var(--color-canvas);
+  color: var(--color-on-surface);
   --font-display:
-    Spline Sans, Inter, ui-sans-serif, system-ui, sans-serif, Apple Color Emoji, Segoe UI Emoji,
+    Avenir Next, Avenir, Nunito Sans, ui-sans-serif, system-ui, sans-serif, Apple Color Emoji, Segoe UI Emoji,
     Segoe UI Symbol, Noto Color Emoji;
   --font-mono:
     ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, Courier New, monospace;
@@ -14,6 +23,21 @@
 html,
 body,
 #root {
-  background: #F8FAFC;
-  color: #0F172A;
+  background: var(--color-canvas);
+  color: var(--color-on-surface);
+  min-height: 100dvh;
+  width: 100%;
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* Prevent focus rings from being clipped on keyboard/web navigation */
+button:focus-visible,
+[role="button"]:focus-visible,
+[role="tab"]:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }

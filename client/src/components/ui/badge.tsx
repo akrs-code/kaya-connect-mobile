@@ -3,37 +3,40 @@
  * @description Standardized trust and status badge displaying verification labels, civic network indicators, and gig types.
  */
 
-import React from 'react';
-import { StyleSheet, Text, useColorScheme, View } from 'react-native';
-import { BorderRadius, Colors, Spacing } from '@/constants/theme';
-import { Icon } from './icon';
+import React from "react";
+import { StyleSheet, Text, View } from "react-native";
+import { BorderRadius, Spacing } from "@/constants/theme";
+import { useTheme } from "@/hooks/use-theme";
+import { Icon } from "./icon";
 
 export interface BadgeProps {
   label: string;
   icon?: string;
-  variant?: 'volunteer' | 'paid' | 'neutral' | 'verified';
+  variant?: "volunteer" | "paid" | "neutral" | "verified";
 }
 
-export function Badge({ label, icon, variant = 'volunteer' }: BadgeProps) {
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
+/**
+ * Compact semantic status badge.
+ */
+export function Badge({ label, icon, variant = "volunteer" }: BadgeProps) {
+  const colors = useTheme();
 
   const getVariantStyles = () => {
     switch (variant) {
-      case 'paid':
+      case "paid":
         return {
           bg: colors.paidBg,
           text: colors.paidText,
           border: colors.border,
         };
-      case 'neutral':
+      case "neutral":
         return {
           bg: colors.surfaceSecondary,
           text: colors.onSurfaceVariant,
           border: colors.border,
         };
-      case 'verified':
-      case 'volunteer':
+      case "verified":
+      case "volunteer":
       default:
         return {
           bg: colors.volunteerBg,
@@ -53,8 +56,9 @@ export function Badge({ label, icon, variant = 'volunteer' }: BadgeProps) {
           backgroundColor: vStyle.bg,
           borderColor: vStyle.border,
         },
-      ]}>
-      {icon && (
+      ]}
+    >
+      {icon ? (
         <Icon
           name={icon}
           size={12}
@@ -62,7 +66,7 @@ export function Badge({ label, icon, variant = 'volunteer' }: BadgeProps) {
           filled
           style={styles.badgeIcon}
         />
-      )}
+      ) : null}
       <Text style={[styles.badgeText, { color: vStyle.text }]}>{label}</Text>
     </View>
   );
@@ -70,22 +74,21 @@ export function Badge({ label, icon, variant = 'volunteer' }: BadgeProps) {
 
 const styles = StyleSheet.create({
   badge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    paddingVertical: 3,
-    paddingHorizontal: Spacing.sm,
-    borderRadius: BorderRadius.full,
+    alignItems: "center",
+    alignSelf: "flex-start",
+    borderRadius: BorderRadius.sm,
     borderWidth: 1,
+    flexDirection: "row",
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 3,
   },
   badgeIcon: {
     marginRight: 4,
   },
   badgeText: {
     fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
+    fontWeight: "700",
+    letterSpacing: 0.3,
+    textTransform: "uppercase",
   },
 });
-

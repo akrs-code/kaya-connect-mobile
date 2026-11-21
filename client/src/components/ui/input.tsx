@@ -4,18 +4,23 @@
  * secure password visibility toggle, and validation error messages.
  */
 
-import React, { useState } from 'react';
+import React, { useState } from "react";
 import {
   StyleSheet,
   Text,
   TextInput,
   TextInputProps,
   TouchableOpacity,
-  useColorScheme,
   View,
-} from 'react-native';
-import { BorderRadius, Colors, Spacing } from '@/constants/theme';
-import { Icon } from './icon';
+} from "react-native";
+import {
+  BorderRadius,
+  Spacing,
+  TouchTarget,
+  Typography,
+} from "@/constants/theme";
+import { useTheme } from "@/hooks/use-theme";
+import { Icon } from "./icon";
 
 export interface InputProps extends TextInputProps {
   label?: string;
@@ -26,6 +31,10 @@ export interface InputProps extends TextInputProps {
   isPassword?: boolean;
 }
 
+/**
+ * Standardized single-line form field enforcing 16px input typography (to prevent
+ * mobile Safari zoom on focus) and a 44x44px password toggle target.
+ */
 export function Input({
   label,
   subLabel,
@@ -36,8 +45,7 @@ export function Input({
   style,
   ...rest
 }: InputProps) {
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
+  const colors = useTheme();
   const [showPassword, setShowPassword] = useState(!isPassword);
   const [isFocused, setIsFocused] = useState(false);
 
@@ -45,16 +53,21 @@ export function Input({
     <View style={styles.container}>
       {(label || subLabel) && (
         <View style={styles.labelRow}>
-          {label && <Text style={[styles.label, { color: colors.onSurface }]}>{label}</Text>}
-          {subLabel && (
+          {label ? (
+            <Text style={[styles.label, { color: colors.onSurface }]}>
+              {label}
+            </Text>
+          ) : null}
+          {subLabel ? (
             <Text
               style={[
                 styles.subLabel,
                 { color: subLabelColor || colors.outline },
-              ]}>
+              ]}
+            >
               {subLabel}
             </Text>
-          )}
+          ) : null}
         </View>
       )}
 
@@ -63,47 +76,61 @@ export function Input({
           styles.inputContainer,
           {
             backgroundColor: colors.surfaceSecondary,
-            borderColor: error ? colors.error : isFocused ? colors.primaryContainer : colors.border,
+            borderColor: error
+              ? colors.error
+              : isFocused
+                ? colors.primaryContainer
+                : colors.border,
             borderWidth: isFocused || error ? 1.5 : 1,
           },
-        ]}>
-        {leftIcon && (
+        ]}
+      >
+        {leftIcon ? (
           <Icon
             name={leftIcon}
             size={18}
             color={colors.outline}
             style={styles.leftIcon}
           />
-        )}
+        ) : null}
 
         <TextInput
+          accessibilityLabel={label || rest.accessibilityLabel || rest.placeholder}
+          accessibilityHint={error || undefined}
           placeholderTextColor={colors.outline}
           secureTextEntry={isPassword && !showPassword}
-          onFocus={() => setIsFocused(true)}
-          onBlur={() => setIsFocused(false)}
+          onFocus={(event) => {
+            setIsFocused(true);
+            rest.onFocus?.(event);
+          }}
+          onBlur={(event) => {
+            setIsFocused(false);
+            rest.onBlur?.(event);
+          }}
           style={[
             styles.textInput,
-            {
-              color: colors.onSurface,
-            },
+            { color: colors.onSurface },
             style,
           ]}
           {...rest}
         />
 
-        {isPassword && (
+        {isPassword ? (
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+            accessibilityLabel={
+              showPassword ? "Hide password" : "Show password"
+            }
             onPress={() => setShowPassword((prev) => !prev)}
-            style={styles.rightAction}>
+            style={styles.rightAction}
+          >
             <Icon
-              name={showPassword ? 'visibility_off' : 'visibility'}
+              name={showPassword ? "visibility_off" : "visibility"}
               size={18}
               color={colors.outline}
             />
           </TouchableOpacity>
-        )}
+        ) : null}
       </View>
 
       {error ? (
@@ -115,46 +142,51 @@ export function Input({
 
 const styles = StyleSheet.create({
   container: {
-    width: '100%',
     marginBottom: Spacing.sm,
+    width: "100%",
   },
   labelRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    alignItems: "center",
+    flexDirection: "row",
+    gap: Spacing.xs,
+    justifyContent: "space-between",
     marginBottom: Spacing.xs,
   },
   label: {
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: "700",
   },
   subLabel: {
-    fontSize: 11,
-    fontWeight: '500',
+    fontSize: 12,
+    fontWeight: "500",
   },
   inputContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: BorderRadius.md,
-    paddingHorizontal: Spacing.md,
-    minHeight: 44,
+    alignItems: "center",
+    borderRadius: BorderRadius.sm,
+    flexDirection: "row",
+    minHeight: TouchTarget.controlHeight,
+    paddingLeft: Spacing.md,
+    paddingRight: Spacing.xs,
   },
   leftIcon: {
     marginRight: Spacing.sm,
   },
   textInput: {
     flex: 1,
-    fontSize: 14,
+    fontSize: Typography.input.fontSize,
+    minWidth: 0,
+    paddingRight: Spacing.sm,
     paddingVertical: Spacing.sm,
   },
   rightAction: {
-    padding: Spacing.xs,
-    marginLeft: Spacing.xs,
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: TouchTarget.minSize,
+    minWidth: TouchTarget.minSize,
   },
   errorText: {
-    fontSize: 11,
-    marginTop: Spacing.xs - 2,
-    fontWeight: '500',
+    fontSize: 12,
+    fontWeight: "500",
+    marginTop: Spacing.xs,
   },
 });
-

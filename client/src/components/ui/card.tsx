@@ -3,45 +3,47 @@
  * @description Standardized card surface container supporting selection states, clickable interactions, and semantic color tints.
  */
 
-import React from 'react';
+import React from "react";
 import {
   StyleProp,
   StyleSheet,
   TouchableOpacity,
-  useColorScheme,
   View,
   ViewProps,
   ViewStyle,
-} from 'react-native';
-import { BorderRadius, Colors, Spacing } from '@/constants/theme';
+} from "react-native";
+import { BorderRadius, Shadows, Spacing } from "@/constants/theme";
+import { useTheme } from "@/hooks/use-theme";
 
 export interface CardProps extends ViewProps {
   selected?: boolean;
   onPress?: () => void;
-  variant?: 'surface' | 'secondary' | 'paid' | 'volunteer';
+  variant?: "surface" | "secondary" | "paid" | "volunteer";
   style?: StyleProp<ViewStyle>;
 }
 
+/**
+ * Standardized surface container supporting optional press interaction and selection highlighting.
+ */
 export function Card({
   children,
   selected = false,
   onPress,
-  variant = 'surface',
+  variant = "surface",
   style,
   ...rest
 }: CardProps) {
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
+  const colors = useTheme();
 
   const getBackgroundColor = () => {
     switch (variant) {
-      case 'paid':
+      case "paid":
         return colors.paidBg;
-      case 'volunteer':
+      case "volunteer":
         return colors.volunteerBg;
-      case 'secondary':
+      case "secondary":
         return colors.surfaceSecondary;
-      case 'surface':
+      case "surface":
       default:
         return colors.surface;
     }
@@ -49,11 +51,12 @@ export function Card({
 
   const borderStyle: ViewStyle = {
     borderColor: selected ? colors.primaryContainer : colors.border,
-    borderWidth: selected ? 2 : 1,
+    borderWidth: selected ? 1.5 : 1,
   };
 
   const cardStyle = [
     styles.card,
+    Shadows.card,
     borderStyle,
     { backgroundColor: getBackgroundColor() },
     style,
@@ -63,10 +66,11 @@ export function Card({
     return (
       <TouchableOpacity
         accessibilityRole="button"
-        activeOpacity={0.85}
+        activeOpacity={0.92}
         onPress={onPress}
         style={cardStyle}
-        {...rest}>
+        {...rest}
+      >
         {children}
       </TouchableOpacity>
     );
@@ -81,13 +85,7 @@ export function Card({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: BorderRadius.lg,
+    borderRadius: BorderRadius.md,
     padding: Spacing.lg,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 1,
   },
 });
-

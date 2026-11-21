@@ -1,33 +1,55 @@
-import { useRouter } from 'expo-router';
-import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, useColorScheme, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useAuth } from '@/context/auth-context';
-import { getRoleTab } from '@/constants/role-navigation';
-import { BorderRadius, Colors, Spacing } from '@/constants/theme';
-import { Icon } from './icon';
+/**
+ * @file app-bottom-tabs.tsx
+ * @description Role-aware bottom navigation bar for community members with safe-area padding.
+ */
 
-export type AppTab = 'browse' | 'applications' | 'listings' | 'tasks' | 'messages' | 'profile';
+import { useRouter } from "expo-router";
+import React from "react";
+import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { getRoleTab } from "@/constants/role-navigation";
+import {
+  BorderRadius,
+  MaxContentWidth,
+  Spacing,
+} from "@/constants/theme";
+import { useAuth } from "@/context/auth-context";
+import { useTheme } from "@/hooks/use-theme";
+import { Icon } from "./icon";
+
+export type AppTab =
+  | "browse"
+  | "applications"
+  | "listings"
+  | "tasks"
+  | "messages";
 
 interface AppBottomTabsProps {
   active: AppTab | null;
   applicationCount?: number;
 }
 
-export function AppBottomTabs({ active, applicationCount = 0 }: AppBottomTabsProps) {
+/**
+ * Primary bottom tab bar for regular member navigation, respecting home-indicator safe areas.
+ */
+export function AppBottomTabs({
+  active,
+  applicationCount = 0,
+}: AppBottomTabsProps) {
   const router = useRouter();
   const { isAuthenticated, profile } = useAuth();
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
+  const colors = useTheme();
   const insets = useSafeAreaInsets();
-  const intent = profile?.intent ?? 'both';
+  const intent = profile?.intent ?? "both";
 
   const navigate = (route: string, requiresAuth = false) => {
-    router.replace((requiresAuth && !isAuthenticated ? '/auth/login' : route) as any);
+    router.replace(
+      (requiresAuth && !isAuthenticated ? "/auth/login" : route) as any,
+    );
   };
 
-  const tab = (id: Exclude<AppTab, 'profile'> | 'profile', count?: number) => {
-    const item = getRoleTab('user', id);
+  const tab = (id: Exclude<AppTab, "browse"> | "browse", count?: number) => {
+    const item = getRoleTab("user", id);
     if (!item) return null;
     const selected = active === id;
     const color = selected ? colors.primaryContainer : colors.onSurfaceVariant;
@@ -39,46 +61,90 @@ export function AppBottomTabs({ active, applicationCount = 0 }: AppBottomTabsPro
         accessibilityState={{ selected }}
         accessibilityLabel={item.label}
         style={styles.tab}
-        onPress={() => navigate(item.route, item.requiresAuth)}>
-        <View style={styles.iconWrap}>
+        onPress={() => navigate(item.route, item.requiresAuth)}
+      >
+        <View
+          style={[
+            styles.iconWrap,
+            selected && { backgroundColor: colors.backgroundSelected },
+          ]}
+        >
           <Icon name={item.icon} size={22} color={color} />
-          {badgeCount > 0 && (
-            <View style={[styles.badge, { backgroundColor: colors.primaryContainer }]}>
-              <Text style={[styles.badgeText, { color: colors.onPrimary }]}>{badgeCount > 99 ? '99+' : badgeCount}</Text>
+          {badgeCount > 0 ? (
+            <View
+              style={[
+                styles.badge,
+                { backgroundColor: colors.primaryContainer },
+              ]}
+            >
+              <Text style={[styles.badgeText, { color: colors.onPrimary }]}>
+                {badgeCount > 99 ? "99+" : badgeCount}
+              </Text>
             </View>
-          )}
+          ) : null}
         </View>
-        <Text style={[styles.label, { color, fontWeight: selected ? '700' : '500' }]}>{item.label}</Text>
-        <View style={[styles.indicator, { backgroundColor: selected ? colors.primaryContainer : 'transparent' }]} />
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.label,
+            { color, fontWeight: selected ? "700" : "500" },
+          ]}
+        >
+          {item.label}
+        </Text>
       </TouchableOpacity>
     );
   };
 
   return (
-    <View style={[styles.bar, { backgroundColor: colors.surface, borderTopColor: colors.border, height: 60 + Math.max(insets.bottom, 8), paddingBottom: Math.max(insets.bottom, 8) }]}>
+    <View
+      style={[
+        styles.bar,
+        {
+          backgroundColor: colors.surface,
+          borderTopColor: colors.border,
+          minHeight: 60 + Math.max(insets.bottom, Spacing.sm),
+          paddingBottom: Math.max(insets.bottom, Spacing.sm),
+        },
+      ]}
+    >
       <View style={styles.content}>
-        {tab('browse')}
-        {intent === 'requester' ? tab('listings') : tab('applications', applicationCount)}
-        {intent === 'provider' ? tab('tasks') : (
+        {tab("browse")}
+        {intent === "requester"
+          ? tab("listings")
+          : tab("applications", applicationCount)}
+        {intent === "provider" ? (
+          tab("tasks")
+        ) : (
           <View style={styles.postTab}>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Post a task" onPress={() => navigate(getRoleTab('user', 'post')?.route ?? '/', true)} style={[styles.postButton, { backgroundColor: colors.primaryContainer }]}>
-              <Icon name="add" size={24} color={colors.onPrimary} />
+            <TouchableOpacity
+              accessibilityRole="tab"
+              accessibilityLabel="Post a task"
+              onPress={() =>
+                navigate(getRoleTab("user", "post")?.route ?? "/", true)
+              }
+              style={[
+                styles.postButton,
+                { backgroundColor: colors.primaryContainer },
+              ]}
+            >
+              <Icon name="add" size={20} color={colors.onPrimary} />
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.label,
+                  styles.postLabel,
+                  { color: colors.onPrimary },
+                ]}
+              >
+                Post
+              </Text>
             </TouchableOpacity>
-            <Text style={[styles.label, { color: colors.onSurfaceVariant }]}>Post</Text>
           </View>
         )}
-        {intent === 'both' ? tab('listings') : tab('messages')}
-        {tab('profile')}
+        {intent === "both" ? tab("listings") : null}
+        {tab("messages")}
       </View>
-      {intent === 'both' && active !== null && (
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityLabel="Open chats"
-          onPress={() => navigate('/messages', true)}
-          style={[styles.chatButton, { backgroundColor: colors.primaryContainer }]}>
-          <Icon name="chat" size={24} color={colors.onPrimary} />
-        </TouchableOpacity>
-      )}
     </View>
   );
 }
@@ -86,80 +152,61 @@ export function AppBottomTabs({ active, applicationCount = 0 }: AppBottomTabsPro
 const styles = StyleSheet.create({
   bar: {
     borderTopWidth: 1,
-    paddingTop: 4,
+    paddingTop: Spacing.xs,
   },
   content: {
-    alignSelf: 'center',
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    maxWidth: 480,
-    paddingHorizontal: Spacing.md,
-    width: '100%',
+    alignSelf: "center",
+    flexDirection: "row",
     height: 56,
+    justifyContent: "space-between",
+    maxWidth: MaxContentWidth,
+    paddingHorizontal: Spacing.sm,
+    width: "100%",
   },
   tab: {
-    alignItems: 'center',
+    alignItems: "center",
     flex: 1,
-    height: 56,
-    justifyContent: 'center',
+    justifyContent: "center",
+    minHeight: 56,
+    minWidth: 0,
   },
   iconWrap: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 25,
-    minWidth: 25,
+    alignItems: "center",
+    borderRadius: BorderRadius.full,
+    justifyContent: "center",
+    minHeight: 28,
+    minWidth: 38,
   },
   label: {
-    fontSize: 10,
+    fontSize: 11,
     marginTop: 2,
-  },
-  indicator: {
-    borderRadius: BorderRadius.full,
-    bottom: -2,
-    height: 3,
-    position: 'absolute',
-    width: 20,
   },
   badge: {
     borderRadius: BorderRadius.full,
     minWidth: 16,
     paddingHorizontal: 3,
     paddingVertical: 1,
-    position: 'absolute',
+    position: "absolute",
     right: -8,
     top: -5,
   },
   badgeText: {
     fontSize: 9,
-    fontWeight: '700',
-    textAlign: 'center',
+    fontWeight: "700",
+    textAlign: "center",
   },
   postTab: {
-    alignItems: 'center',
+    alignItems: "center",
     flex: 1,
     height: 56,
+    justifyContent: "center",
   },
   postButton: {
-    alignItems: 'center',
+    alignItems: "center",
     borderRadius: BorderRadius.full,
-    height: 44,
-    justifyContent: 'center',
-    marginTop: -18,
-    width: 44,
+    height: 46,
+    justifyContent: "center",
+    width: 46,
   },
-  chatButton: {
-    alignItems: 'center',
-    borderRadius: BorderRadius.full,
-    bottom: 88,
-    elevation: 8,
-    height: 52,
-    justifyContent: 'center',
-    position: 'absolute',
-    right: Spacing.lg,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    width: 52,
-  },
+  postLabel: { fontSize: 10, fontWeight: "700", marginTop: 0 },
 });

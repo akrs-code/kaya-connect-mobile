@@ -3,9 +3,10 @@
  * @description Standardized onboarding wizard stepper progress bar displaying step count, title, and percentage.
  */
 
-import React from 'react';
-import { StyleSheet, Text, useColorScheme, View } from 'react-native';
-import { BorderRadius, Colors, Spacing } from '@/constants/theme';
+import React from "react";
+import { StyleSheet, Text, View } from "react-native";
+import { BorderRadius, Spacing } from "@/constants/theme";
+import { useTheme } from "@/hooks/use-theme";
 
 export interface WizardStepperProps {
   step: number;
@@ -20,25 +21,28 @@ export function WizardStepper({
   stepTitle,
   percentage,
 }: WizardStepperProps) {
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
+  const colors = useTheme();
 
   const calculatedPercent =
-    percentage !== undefined ? percentage : Math.round((step / totalSteps) * 100);
+    percentage !== undefined
+      ? percentage
+      : Math.round((step / totalSteps) * 100);
 
   return (
     <View style={styles.container}>
       <View style={styles.labelsRow}>
         <Text style={[styles.stepLabel, { color: colors.onSurfaceVariant }]}>
           Step {step} of {totalSteps}
-          {stepTitle ? `: ${stepTitle}` : ''}
+          {stepTitle ? `: ${stepTitle}` : ""}
         </Text>
         <Text style={[styles.percentLabel, { color: colors.primary }]}>
           {calculatedPercent}%
         </Text>
       </View>
 
-      <View style={[styles.track, { backgroundColor: colors.surfaceSecondary }]}>
+      <View
+        style={[styles.track, { backgroundColor: colors.surfaceSecondary }]}
+      >
         <View
           style={[
             styles.fill,
@@ -55,33 +59,32 @@ export function WizardStepper({
 
 const styles = StyleSheet.create({
   container: {
-    width: '100%',
+    width: "100%",
     paddingVertical: Spacing.xs,
   },
   labelsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
     marginBottom: Spacing.xs,
   },
   stepLabel: {
     fontSize: 12,
-    fontWeight: '500',
+    fontWeight: "500",
     letterSpacing: 0.2,
   },
   percentLabel: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   track: {
     height: 4,
-    width: '100%',
+    width: "100%",
     borderRadius: BorderRadius.full,
-    overflow: 'hidden',
+    overflow: "hidden",
   },
   fill: {
-    height: '100%',
+    height: "100%",
     borderRadius: BorderRadius.full,
   },
 });
-
