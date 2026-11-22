@@ -1,0 +1,98 @@
+# ==========================================================================
+# KayaConnect — Docker Compose
+#
+# Services:
+#   mongo   MongoDB 7 database with named volume persistence
+#   api     NestJS REST API (port 5000)
+#   client  Expo web bundle served by `serve` (port 3000)
+#
+# Usage:
+#   cp api/.env.example api/.env   # fill in secrets once
+#   docker compose up --build
+#
+# Production tip:
+#   Set EXPO_PUBLIC_API_URL to a reachable hostname/IP before building.
+# ==========================================================================
+
+services:
+
+  # ── MongoDB ──────────────────────────────────────────────────────────────
+  mongo:
+    image: mongo:7-jammy
+    container_name: kaya_mongo
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_DATABASE: kaya-connect
+    volumes:
+      - mongo_data:/data/db
+    ports:
+      - "27017:27017"       # expose locally for Compass / debugging
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    networks:
+      - kaya_net
+
+  # ── NestJS API ───────────────────────────────────────────────────────────
+  api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    container_name: kaya_api
+    restart: unless-stopped
+    env_file:
+      - ./api/.env              # holds all secrets — never committed to git
+    environment:
+      NODE_ENV: production
+      PORT: 5000
+      # Overrides the URI from .env to use the Docker service name as host
+      MONGODB_URI: mongodb://mongo:27017/kaya-connect
+      # Allow requests from the client container and localhost
+      CLIENT_ORIGIN: "http://localhost:3000"
+    ports:
+      - "5000:5000"
+    depends_on:
+      mongo:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:5000/api/v1/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 25s
+    networks:
+      - kaya_net
+
+  # ── Expo Web Client ───────────────────────────────────────────────────────
+  client:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+      args:
+        # Points at the host machine's port 5000 during the Expo bundle build.
+        # Change to your server IP/domain for production deployments.
+        EXPO_PUBLIC_API_URL: http://localhost:5000/api/v1
+    container_name: kaya_client
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - kaya_net
+
+# ── Volumes ───────────────────────────────────────────────────────────────
+volumes:
+  mongo_data:
+    name: kaya_mongo_data
+
+# ── Networks ──────────────────────────────────────────────────────────────
+networks:
+  kaya_net:
+    name: kaya_network
+    driver: bridge
+

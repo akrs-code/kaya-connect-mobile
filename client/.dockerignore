@@ -1,0 +1,18 @@
+# Node
+node_modules/
+npm-debug.log*
+
+# Expo build artifacts
+dist/
+.expo/
+*.jks
+*.keystore
+
+# Environment files — never bake secrets into the image
+.env
+.env.local
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+
