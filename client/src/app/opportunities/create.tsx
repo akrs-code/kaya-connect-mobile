@@ -397,7 +397,7 @@ export default function CreateOpportunityScreen() {
 
             {/* Title Input */}
             <Input
-              label="Opportunity Title *"
+              label="Title *"
               placeholder="e.g., Assistance transporting lab supplies..."
               maxLength={80}
               value={title}
@@ -432,7 +432,7 @@ export default function CreateOpportunityScreen() {
 
             {/* Description Textarea */}
             <Textarea
-              label="Detailed Description & Scope *"
+              label="Description *"
               placeholder="Describe what needs to be accomplished, logistics, and requirements..."
               maxLength={1000}
               rows={4}
@@ -473,7 +473,7 @@ export default function CreateOpportunityScreen() {
             </View>
 
             <Input
-              label="Specific Landmark / Building (Optional)"
+              label="Landmark"
               placeholder="e.g., Boys Dorm Hall 2, 2nd Floor Room 214"
               value={specificAddress}
               onChangeText={setSpecificAddress}
@@ -498,7 +498,7 @@ export default function CreateOpportunityScreen() {
               <View style={styles.compensationRow}>
                 <View style={styles.compAmountCol}>
                   <Input
-                    label="Offered Amount (PHP ₱) *"
+                    label="Amount (₱) *"
                     placeholder="500"
                     keyboardType="numeric"
                     value={compensationAmount}

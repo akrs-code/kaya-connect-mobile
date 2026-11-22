@@ -294,7 +294,7 @@ export default function ProfileEditScreen() {
 
             {/* Read-only Full Name */}
             <Input
-              label="Full Name"
+              label="Name"
               subLabel="Verified MSU ID"
               subLabelColor={colors.secondary}
               value={user?.fullName || ''}
@@ -343,7 +343,7 @@ export default function ProfileEditScreen() {
 
             {/* Bio Textarea */}
             <Textarea
-              label="Bio & Skills Statement"
+              label="Bio"
               placeholder="Brief overview of how you assist peers and local campus community..."
               maxLength={250}
               rows={3}
@@ -555,8 +555,8 @@ export default function ProfileEditScreen() {
                 <View style={[styles.selectedPortfolioForm, isNarrow && styles.selectedPortfolioFormNarrow, { borderColor: colors.border, backgroundColor: colors.canvas }]}>
                   <Image source={{ uri: selectedImage.uri }} style={styles.selectedPortfolioPreview} />
                   <View style={styles.selectedPortfolioFields}>
-                    <Input label="Sample title" value={portfolioTitle} onChangeText={setPortfolioTitle} maxLength={100} />
-                    <Textarea label="Description (optional)" value={portfolioDescription} onChangeText={setPortfolioDescription} maxLength={300} rows={2} />
+                    <Input label="Title" value={portfolioTitle} onChangeText={setPortfolioTitle} maxLength={100} />
+                    <Textarea label="Description" value={portfolioDescription} onChangeText={setPortfolioDescription} maxLength={300} rows={2} />
                     <View style={styles.portfolioActions}>
                       <Button title="Cancel" variant="outline" onPress={() => setSelectedImage(null)} disabled={uploadingPortfolio} style={styles.portfolioAction} />
                       <Button title="Upload sample" loading={uploadingPortfolio} onPress={uploadPortfolioImage} style={styles.portfolioAction} />
