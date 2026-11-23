@@ -1,16 +1,16 @@
+FROM node:22-alpine AS base
+RUN npm install --global npm@12.2.3 --no-audit --no-fund
+
 # ============================================================
 # Stage 1: Builder
 # Compiles TypeScript source → dist/ using NestJS CLI.
 # ============================================================
-FROM node:22-alpine AS builder
-
-# argon2 requires native compilation (gyp)
-RUN apk add --no-cache python3 make g++
+FROM base AS builder
 
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN --mount=type=cache,target=/root/.npm npm ci --prefer-offline --no-audit --no-fund
 
 COPY . .
 RUN npm run build
@@ -20,15 +20,14 @@ RUN npm run build
 # Only ships compiled dist/, production node_modules, and no
 # build toolchain — minimises attack surface and image size.
 # ============================================================
-FROM node:22-alpine AS runner
-
-# argon2 native addon must be present in final image too
-RUN apk add --no-cache python3 make g++
+FROM base AS runner
 
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
+RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --prefer-offline --no-audit --no-fund
+# Verify the packaged Alpine binary loads in the production image.
+RUN node -e "require('argon2')"
 
 COPY --from=builder /app/dist ./dist
 
