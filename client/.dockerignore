@@ -5,12 +5,13 @@ npm-debug.log*
 # Expo build artifacts
 dist/
 .expo/
+.expo-*/
 *.jks
 *.keystore
 
 # Environment files — never bake secrets into the image
 .env
-.env.local
+.env.*
 
 # OS artifacts
 .DS_Store
