@@ -26,7 +26,7 @@
       "versionCode": 1
     },
     "web": {
-      "output": "server",
+      "output": "single",
       "favicon": "./assets/images/favicon.png",
       "themeColor": "#F8FAFC",
       "backgroundColor": "#F8FAFC"

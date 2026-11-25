@@ -4,9 +4,7 @@
 # Uses node:22-alpine for a lightweight, reproducible base.
 # ============================================================
 FROM node:22-alpine AS builder
-
-# Install OS-level deps required by some RN native modules
-RUN apk add --no-cache python3 make g++
+RUN npm install --global npm@12.2.3 --no-audit --no-fund
 
 WORKDIR /app
 
@@ -14,7 +12,7 @@ WORKDIR /app
 # cache is not busted on every code change.
 COPY package.json package-lock.json ./
 
-RUN npm ci --ignore-scripts
+RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
 
 # Copy the rest of the source after deps are installed
 COPY . .
@@ -22,10 +20,15 @@ COPY . .
 # Inject the runtime API URL at build time via build arg.
 # Override with: docker build --build-arg EXPO_PUBLIC_API_URL=https://api.yourdomain.com ...
 ARG EXPO_PUBLIC_API_URL=http://localhost:5000/api/v1
+ARG EXPO_PUBLIC_CLOUDINARY_CLOUD_NAME
+ARG EXPO_PUBLIC_CLOUDINARY_UPLOAD_PRESET
 ENV EXPO_PUBLIC_API_URL=${EXPO_PUBLIC_API_URL}
+ENV EXPO_PUBLIC_CLOUDINARY_CLOUD_NAME=${EXPO_PUBLIC_CLOUDINARY_CLOUD_NAME} \
+    EXPO_PUBLIC_CLOUDINARY_UPLOAD_PRESET=${EXPO_PUBLIC_CLOUDINARY_UPLOAD_PRESET}
 
 # Export Expo web bundle to /app/dist
 RUN npx expo export --platform web --output-dir dist
+RUN test -s dist/index.html
 
 # ============================================================
 # Stage 2: Production server
