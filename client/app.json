@@ -1,27 +1,29 @@
 {
   "expo": {
-    "name": "client",
-    "slug": "client",
+    "name": "KayaConnect",
+    "slug": "kaya-connect",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
-    "scheme": "client",
+    "icon": "./assets/images/kayaconnect-logo.png",
+    "scheme": "kayaconnect",
     "userInterfaceStyle": "light",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "bundleIdentifier": "com.akrscode.kayaconnect",
+      "config": { "usesNonExemptEncryption": false }
     },
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "foregroundImage": "./assets/images/kayaconnect-logo.png"
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [
-        "android.permission.RECORD_AUDIO"
+        "android.permission.CAMERA",
+        "android.permission.READ_MEDIA_IMAGES"
       ],
-      "package": "com.akrscode.client"
+      "blockedPermissions": ["android.permission.RECORD_AUDIO"],
+      "package": "com.akrscode.kayaconnect",
+      "versionCode": 1
     },
     "web": {
       "output": "server",
@@ -31,10 +33,12 @@
     },
     "plugins": [
       "expo-router",
+      "expo-secure-store",
+      "expo-notifications",
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow KayaConnect to access photos for portfolio samples.",
+          "photosPermission": "Allow KayaConnect to access photos to share portfolio samples and chat images.",
           "cameraPermission": "Allow KayaConnect to use your camera for portfolio samples."
         }
       ],
@@ -49,7 +53,7 @@
     ],
     "experiments": {
       "typedRoutes": true,
-      "reactCompiler": true
+      "reactCompiler": false
     },
     "extra": {
       "router": {
