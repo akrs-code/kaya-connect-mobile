@@ -12,6 +12,9 @@ export const UserSchema = new Schema(
     },
     passwordHash: { type: String, required: true, select: false },
     role: { type: String, enum: ROLES, default: 'user' },
+    // This is derived only by the server from the institutional email domain.
+    // Clients must never be able to grant themselves the verification badge.
+    isMsuVerified: { type: Boolean, default: false },
     accountStatus: {
       type: String,
       enum: ['active', 'suspended', 'deactivated'],
@@ -19,6 +22,11 @@ export const UserSchema = new Schema(
     },
     avatarUrl: { type: String },
     avatarPublicId: { type: String },
+    privacyConsent: {
+      acceptedAt: { type: Date },
+      noticeVersion: { type: String, maxlength: 50 },
+    },
+    savedOpportunities: [{ type: Schema.Types.ObjectId, ref: 'Opportunity' }],
     accountAppeal: {
       status: { type: String, enum: ['pending', 'upheld', 'reinstated'] },
       reason: { type: String, maxlength: 500 },
@@ -27,6 +35,13 @@ export const UserSchema = new Schema(
       reviewedAt: Date,
       decisionNote: { type: String, maxlength: 300 },
     },
+    pushTokens: [
+      {
+        token: { type: String, trim: true },
+        platform: { type: String, enum: ['ios', 'android', 'web'] },
+        updatedAt: { type: Date, default: Date.now },
+      },
+    ],
   },
   { timestamps: true },
 );

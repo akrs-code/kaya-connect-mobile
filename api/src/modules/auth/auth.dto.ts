@@ -10,6 +10,12 @@ export const registerSchema = z.object({
   fullName: z.string().trim().min(2).max(100),
   email: z.string().trim().toLowerCase().email(),
   password,
+  hasAcceptedPrivacyNotice: z.literal(true, {
+    errorMap: () => ({
+      message: 'You must accept the Privacy Notice before creating an account',
+    }),
+  }),
+  privacyNoticeVersion: z.string().trim().min(1).max(50),
 });
 export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email(),

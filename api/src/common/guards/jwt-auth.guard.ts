@@ -21,31 +21,34 @@ export class JwtAuthGuard implements CanActivate {
   ) {}
 
   async canActivate(ctx: ExecutionContext) {
-    if (
-      this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
-        ctx.getHandler(),
-        ctx.getClass(),
-      ])
-    )
-      return true;
+    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
+      ctx.getHandler(),
+      ctx.getClass(),
+    ]);
     const req = ctx.switchToHttp().getRequest();
     const header: string | undefined = req.headers.authorization;
+    if (isPublic && !header?.startsWith('Bearer ')) return true;
     if (!header?.startsWith('Bearer '))
       throw new UnauthorizedException('Authentication required');
     let payload: { sub: string };
     try {
       payload = await this.jwt.verifyAsync(header.slice(7));
     } catch {
+      if (isPublic) return true;
       throw new UnauthorizedException('Invalid or expired token');
     }
     const user = await this.users
       .findById(payload.sub)
       .select('role accountStatus');
-    if (!user) throw new UnauthorizedException('Invalid token');
+    if (!user) {
+      if (isPublic) return true;
+      throw new UnauthorizedException('Invalid token');
+    }
     const allowRestricted = this.reflector.getAllAndOverride<boolean>(
       ALLOW_RESTRICTED_ACCOUNT_KEY,
       [ctx.getHandler(), ctx.getClass()],
     );
+    if (user.accountStatus !== 'active' && isPublic) return true;
     if (user.accountStatus !== 'active' && !allowRestricted)
       throw new ForbiddenException('Account is not active');
     req.user = { id: user.id, role: user.role }; // role is read from the DB, never trusted from the token

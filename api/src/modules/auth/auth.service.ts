@@ -12,12 +12,14 @@ import { Model } from 'mongoose';
 import { RegisterDto } from './auth.dto';
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
+const isMsuEmail = (email: string) => email.endsWith('@s.msumain.edu.ph');
 const dto = (u: any) => ({
   id: u.id,
   fullName: u.fullName,
   email: u.email,
   role: u.role,
   avatarUrl: u.avatarUrl,
+  isMsuVerified: Boolean(u.isMsuVerified) || isMsuEmail(u.email),
 });
 
 @Injectable()
@@ -29,33 +31,66 @@ export class AuthService {
     @InjectModel('RefreshToken') private tokens: Model<any>,
   ) {}
 
-  private async issueTokens(u: { id: string; role: string }) {
+  private async issueTokens(
+    u: { id: string; role: string },
+    options?: { session?: any },
+  ) {
     const accessToken = await this.jwt.signAsync(
       { role: u.role },
       { subject: u.id },
     );
     const refreshToken = randomBytes(48).toString('hex'); // opaque; only its hash is stored
-    await this.tokens.create({
+    const record = {
       user: u.id,
       tokenHash: sha256(refreshToken),
       expiresAt: new Date(Date.now() + 7 * 864e5),
-    });
+    };
+    if (options?.session)
+      await this.tokens.create([record], { session: options.session });
+    else await this.tokens.create(record);
     return { accessToken, refreshToken };
   }
 
   async register(d: RegisterDto) {
-    if (await this.users.exists({ email: d.email }))
-      throw new ConflictException('Email is already registered');
     const passwordHash = await argon2.hash(d.password, {
       type: argon2.argon2id,
     });
-    const user = await this.users.create({
-      fullName: d.fullName,
-      email: d.email,
-      passwordHash,
-    });
-    await this.profiles.create({ user: user.id });
-    return { user: dto(user), ...(await this.issueTokens(user)) };
+    const session = await this.users.db.startSession();
+    let user: any;
+    let tokens: { accessToken: string; refreshToken: string } | undefined;
+
+    try {
+      await session.withTransaction(async () => {
+        if (await this.users.exists({ email: d.email }).session(session))
+          throw new ConflictException('Email is already registered');
+
+        [user] = await this.users.create(
+          [
+            {
+              fullName: d.fullName,
+              email: d.email,
+              passwordHash,
+              isMsuVerified: isMsuEmail(d.email),
+              privacyConsent: {
+                acceptedAt: new Date(),
+                noticeVersion: d.privacyNoticeVersion,
+              },
+            },
+          ],
+          { session },
+        );
+        await this.profiles.create([{ user: user.id }], { session });
+        tokens = await this.issueTokens(user, { session });
+      });
+      return { user: dto(user), ...tokens! };
+    } catch (error: any) {
+      // The unique index is the final guard against two simultaneous requests.
+      if (error?.code === 11000)
+        throw new ConflictException('Email is already registered');
+      throw error;
+    } finally {
+      await session.endSession();
+    }
   }
 
   async login(email: string, password: string) {
