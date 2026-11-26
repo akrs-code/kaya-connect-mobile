@@ -4,27 +4,30 @@
  * community terms agreement, and direct transition to profile onboarding.
  */
 
-import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import { useRouter } from "expo-router";
+import React, { useState } from "react";
+import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import {
-  KeyboardAvoidingView,
-  Image,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  useColorScheme,
-  View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, Icon, Input, TopAppBar } from '@/components/ui';
-import { BorderRadius, Colors, Spacing } from '@/constants/theme';
-import { useAuth } from '@/context/auth-context';
+  AppShell,
+  Button,
+  Card,
+  Icon,
+  InlineBanner,
+  Input,
+  SegmentedTabs,
+} from "@/components/ui";
+import { Spacing, TouchTarget } from "@/constants/theme";
+import { useAuth } from "@/context/auth-context";
+import { useTheme } from "@/hooks/use-theme";
+
+const AUTH_TABS = [
+  { label: "Register", value: "register" },
+  { label: "Log In", value: "login" },
+] as const;
 
 /**
  * RegisterScreen Component
- * 
+ *
  * Handles initial user account creation. Enforces client-side validation rules
  * (full name, valid email, minimum 8-character password confirmation, terms agreement)
  * and invokes `POST /auth/register` to establish the user account before progressing
@@ -32,326 +35,333 @@ import { useAuth } from '@/context/auth-context';
  */
 export default function RegisterScreen() {
   const router = useRouter();
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
+  const colors = useTheme();
   const { register } = useAuth();
 
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState('');
+  const [errorMessage, setErrorMessage] = useState("");
 
   const handleRegister = async () => {
-    setErrorMessage('');
+    setErrorMessage("");
     if (!fullName.trim()) {
-      setErrorMessage('Please enter your full name.');
+      setErrorMessage("Please enter your full name.");
       return;
     }
-    if (!email.trim() || !email.includes('@')) {
-      setErrorMessage('Please enter a valid campus or personal email address.');
+    if (!email.trim() || !email.includes("@")) {
+      setErrorMessage("Please enter a valid campus or personal email address.");
       return;
     }
-    if (password.length < 8) {
-      setErrorMessage('Password must be at least 8 characters with letters and numbers.');
+    if (
+      password.length < 8 ||
+      !/[A-Za-z]/.test(password) ||
+      !/\d/.test(password)
+    ) {
+      setErrorMessage(
+        "Password must be at least 8 characters and include both a letter and a number.",
+      );
       return;
     }
     if (password !== confirmPassword) {
-      setErrorMessage('Passwords do not match. Please re-enter carefully.');
+      setErrorMessage("Passwords do not match. Please re-enter carefully.");
       return;
     }
     if (!agreedToTerms) {
-      setErrorMessage('Please agree to the Community Terms and Data Privacy Policy.');
+      setErrorMessage(
+        "Please agree to the Community Terms and Data Privacy Policy.",
+      );
       return;
     }
 
     setLoading(true);
     try {
       await register(fullName.trim(), email.trim().toLowerCase(), password);
-      router.replace('/onboarding/step-1');
+      router.replace("/onboarding/step-1");
     } catch (err: any) {
-      setErrorMessage(err.message || 'Registration failed. Please check your inputs.');
+      setErrorMessage(
+        err.message || "Registration failed. Please check your inputs.",
+      );
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={[styles.safeArea, { backgroundColor: colors.canvas }]}>
-      <TopAppBar
-        title="Register"
-        showBack={true}
-        onBack={() => (router.canGoBack() ? router.back() : router.replace('/auth/login'))}
-      />
+    <AppShell
+      keyboardAvoiding
+      bottomEdge
+      header={{
+        title: "Register",
+        showBack: true,
+        onBack: () =>
+          router.canGoBack() ? router.back() : router.replace("/auth/login"),
+      }}
+    >
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.brandSection}>
+          <Image
+            source={require("@/assets/images/kayaconnect-logo.png")}
+            accessibilityLabel="KayaConnect logo"
+            style={styles.logo}
+          />
+          <Text style={[styles.mainHeading, { color: colors.onSurface }]}>
+            Create an Account
+          </Text>
+          <Text style={[styles.subHeading, { color: colors.textSecondary }]}>
+            Enter your details below to create an account.
+          </Text>
+        </View>
 
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.keyboardView}>
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}>
-          {/* Brand Header */}
-          <View style={styles.brandSection}>
-            <Image
-              source={require('@/assets/images/kayaconnect-logo.png')}
-              accessibilityLabel="KayaConnect logo"
-              style={[styles.logo]}
-            />
-            <Text style={[styles.mainHeading, { color: colors.onSurface }]}>
-              Create an Account
-            </Text>
-            <Text style={[styles.subHeading, { color: colors.textSecondary }]}>
-              Enter your details below to create an account.
-            </Text>
-          </View>
+        <View style={styles.tabsWrap}>
+          <SegmentedTabs
+            accessibilityLabel="Authentication mode"
+            tabs={AUTH_TABS}
+            value="register"
+            tone="primary"
+            onChange={(value) => {
+              if (value === "login") router.push("/auth/login");
+            }}
+          />
+        </View>
 
-          {/* Segmented Switch: Register / Log In */}
-          <View style={[styles.segmentedContainer, { backgroundColor: colors.surfaceSecondary }]}>
-            <TouchableOpacity
-              activeOpacity={0.9}
-              style={[
-                styles.segmentedTab,
-                { backgroundColor: colors.primaryContainer },
-              ]}>
-              <Text style={[styles.segmentedActiveText, { color: colors.onPrimary }]}>
-                Register
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              activeOpacity={0.9}
-              onPress={() => router.push('/auth/login')}
-              style={styles.segmentedTab}>
-              <Text style={[styles.segmentedInactiveText, { color: colors.onSurfaceVariant }]}>
-                Log In
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Registration Form Card */}
-          <Card style={styles.formCard}>
-            <Input
-              label="Full Name"
-              placeholder="e.g., John Doe"
-              leftIcon="person"
-              value={fullName}
-              onChangeText={setFullName}
-              autoCapitalize="words"
-            />
-
-            <Input
-              label="Campus or Personal Email"
-              subLabel="@msumain.edu.ph preferred"
-              subLabelColor={colors.secondary}
-              placeholder="student@msumain.edu.ph"
-              leftIcon="mail"
-              keyboardType="email-address"
-              autoCapitalize="none"
-              value={email}
-              onChangeText={setEmail}
-            />
-
-            <Input
-              label="Password"
-              placeholder="Min. 8 alphanumeric characters"
-              leftIcon="lock"
-              isPassword
-              value={password}
-              onChangeText={setPassword}
-            />
-
-            <Input
-              label="Confirm Password"
-              placeholder="Re-type your password"
-              leftIcon="lock_reset"
-              isPassword
-              value={confirmPassword}
-              onChangeText={setConfirmPassword}
-            />
-
-          </Card>
-
-          {/* Terms & Consent Checkbox */}
-          <View style={styles.termsRow}>
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => setAgreedToTerms((agreed) => !agreed)}
-              accessibilityRole="button"
-              accessibilityLabel="Read and agree to the Privacy Notice and Terms of Service"
-              style={styles.checkboxButton}>
-              <View
-                style={[
-                  styles.checkbox,
-                  {
-                    backgroundColor: agreedToTerms ? colors.primaryContainer : 'transparent',
-                    borderColor: agreedToTerms ? colors.primaryContainer : colors.border,
-                  },
-                ]}>
-                {agreedToTerms && <Icon name="check" size={14} color={colors.onPrimary} />}
-              </View>
-            </TouchableOpacity>
-            <Text style={[styles.termsText, { color: colors.onSurfaceVariant }]}>
-              I agree to the{' '}
-              <Text
-                accessibilityRole="link"
-                onPress={() => router.push('/auth/privacy-notice' as any)}
-                style={{ color: colors.primaryContainer, fontWeight: '600' }}>
-                Privacy Notice and User Consent
-              </Text>
-            </Text>
-          </View>
-
-          {/* Validation Error Banner */}
-          {errorMessage ? (
-            <View style={[styles.errorBanner, { backgroundColor: colors.alertBg }]}>
-              <Icon name="error" size={16} color={colors.alertText} />
-              <Text style={[styles.errorBannerText, { color: colors.alertText }]}>
-                {errorMessage}
-              </Text>
-            </View>
-          ) : null}
-
-          {/* Primary Submit CTA */}
-          <Button
-            title="Create Account"
-            rightIcon="arrow_forward"
-            loading={loading}
-            onPress={handleRegister}
-            style={styles.ctaButton}
+        <Card style={styles.formCard}>
+          <Input
+            label="Name"
+            placeholder="e.g., John Doe"
+            leftIcon="person"
+            value={fullName}
+            onChangeText={setFullName}
+            autoCapitalize="words"
           />
 
-          {/* Bottom Login Link */}
-          <View style={styles.bottomLinkContainer}>
-            <Text style={[styles.bottomLinkText, { color: colors.onSurfaceVariant }]}>
-              Already have an account?{' '}
-              <Text
-                onPress={() => router.push('/auth/login')}
-                style={[styles.bottomLinkAction, { color: colors.primaryContainer }]}>
-                Log In
-              </Text>
+          <Input
+            label="Email"
+            subLabel="s.msumain.edu.ph preferred"
+            subLabelColor={colors.secondary}
+            placeholder="student@s.msumain.edu.ph"
+            leftIcon="mail"
+            keyboardType="email-address"
+            autoCapitalize="none"
+            value={email}
+            onChangeText={setEmail}
+          />
+
+          <Input
+            label="Password"
+            placeholder="Min. 8 alphanumeric characters"
+            leftIcon="lock"
+            isPassword
+            value={password}
+            onChangeText={setPassword}
+          />
+
+          <Input
+            label="Confirm"
+            placeholder="Re-type your password"
+            leftIcon="lock_reset"
+            isPassword
+            value={confirmPassword}
+            onChangeText={setConfirmPassword}
+          />
+        </Card>
+
+        <View style={styles.termsRow}>
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={() => setAgreedToTerms((agreed) => !agreed)}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: agreedToTerms }}
+            accessibilityLabel="Agree to the Privacy Notice and User Consent"
+            style={styles.checkboxButton}
+          >
+            <View
+              style={[
+                styles.checkbox,
+                {
+                  backgroundColor: agreedToTerms
+                    ? colors.primaryContainer
+                    : "transparent",
+                  borderColor: agreedToTerms
+                    ? colors.primaryContainer
+                    : colors.border,
+                },
+              ]}
+            >
+              {agreedToTerms ? (
+                <Icon name="check" size={14} color={colors.onPrimary} />
+              ) : null}
+            </View>
+          </TouchableOpacity>
+          <View style={styles.termsTextWrap}>
+            <Text style={[styles.termsText, { color: colors.onSurfaceVariant }]}>
+              I agree to the{" "}
             </Text>
+            <TouchableOpacity
+              accessibilityRole="link"
+              onPress={() => router.push("/auth/privacy-notice" as any)}
+              style={styles.termsLinkButton}
+            >
+              <Text
+                style={[
+                  styles.termsLinkText,
+                  { color: colors.primaryContainer },
+                ]}
+              >
+                Privacy Notice and User Consent
+              </Text>
+            </TouchableOpacity>
           </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+        </View>
+
+        {errorMessage ? (
+          <InlineBanner
+            tone="error"
+            message={errorMessage}
+            style={styles.errorBanner}
+          />
+        ) : null}
+
+        <Button
+          title="Create Account"
+          rightIcon="arrow_forward"
+          loading={loading}
+          onPress={handleRegister}
+          style={styles.ctaButton}
+        />
+
+        <View style={styles.bottomLinkContainer}>
+          <Text
+            style={[styles.bottomLinkText, { color: colors.onSurfaceVariant }]}
+          >
+            Already have an account?
+          </Text>
+          <TouchableOpacity
+            accessibilityRole="link"
+            onPress={() => router.push("/auth/login")}
+            style={styles.bottomLinkButton}
+          >
+            <Text
+              style={[
+                styles.bottomLinkAction,
+                { color: colors.primaryContainer },
+              ]}
+            >
+              Log In
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </ScrollView>
+    </AppShell>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-  },
-  keyboardView: {
-    flex: 1,
-  },
   scrollContent: {
     flexGrow: 1,
-    justifyContent: 'center',
+    justifyContent: "center",
     paddingHorizontal: Spacing.gutter,
     paddingVertical: Spacing.xl,
-    maxWidth: 480,
-    width: '100%',
-    alignSelf: 'center',
   },
   brandSection: {
-    alignItems: 'center',
-    textAlign: 'center',
+    alignItems: "center",
     marginBottom: Spacing.md,
   },
   logo: {
-    width: 100,
-    height: 100,
+    height: 96,
     marginBottom: Spacing.sm,
-    resizeMode: 'cover',
+    resizeMode: "cover",
+    width: 96,
   },
   mainHeading: {
     fontSize: 24,
-    fontWeight: '700',
-    marginTop: Spacing.xs,
-    marginBottom: Spacing.xs - 2,
+    fontWeight: "700",
     letterSpacing: -0.4,
+    marginBottom: Spacing.xs,
+    marginTop: Spacing.xs,
+    textAlign: "center",
   },
   subHeading: {
-    fontSize: 13,
-    textAlign: 'center',
+    fontSize: 14,
+    lineHeight: 20,
     maxWidth: 290,
-    top: 2,
-    lineHeight: 18,
+    textAlign: "center",
   },
-  segmentedContainer: {
-    flexDirection: 'row',
-    borderRadius: BorderRadius.lg,
-    padding: 3,
+  tabsWrap: {
     marginBottom: Spacing.md,
-  },
-  segmentedTab: {
-    flex: 1,
-    paddingVertical: Spacing.sm,
-    borderRadius: BorderRadius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segmentedActiveText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  segmentedInactiveText: {
-    fontSize: 13,
-    fontWeight: '500',
   },
   formCard: {
     marginBottom: Spacing.md,
   },
   termsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: "center",
+    flexDirection: "row",
     marginBottom: Spacing.md,
-    paddingHorizontal: Spacing.xs,
   },
   checkboxButton: {
-    minHeight: 44,
-    justifyContent: 'center',
-    marginRight: Spacing.sm,
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: TouchTarget.minSize,
+    minWidth: TouchTarget.minSize,
   },
   checkbox: {
-    width: 18,
-    height: 18,
-    borderRadius: 4,
+    alignItems: "center",
+    borderRadius: 6,
     borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
+    height: 22,
+    justifyContent: "center",
+    width: 22,
+  },
+  termsTextWrap: {
+    alignItems: "center",
+    flex: 1,
+    flexDirection: "row",
+    flexWrap: "wrap",
   },
   termsText: {
     fontSize: 14,
-    lineHeight: 18,
-    flex: 1,
+    lineHeight: 20,
+  },
+  termsLinkButton: {
+    justifyContent: "center",
+    minHeight: TouchTarget.minSize,
+  },
+  termsLinkText: {
+    fontSize: 14,
+    fontWeight: "600",
+    lineHeight: 20,
   },
   errorBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: Spacing.sm,
-    borderRadius: BorderRadius.md,
     marginBottom: Spacing.md,
-    gap: Spacing.xs,
-  },
-  errorBannerText: {
-    fontSize: 12,
-    flex: 1,
-    fontWeight: '500',
   },
   ctaButton: {
-    marginBottom: Spacing.md,
+    marginBottom: Spacing.sm,
   },
   bottomLinkContainer: {
-    alignItems: 'center',
-    paddingVertical: Spacing.sm,
+    alignItems: "center",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: Spacing.xs,
+    justifyContent: "center",
+    paddingVertical: Spacing.xs,
   },
   bottomLinkText: {
-    fontSize: 13,
+    fontSize: 14,
+  },
+  bottomLinkButton: {
+    justifyContent: "center",
+    minHeight: TouchTarget.minSize,
+    paddingHorizontal: Spacing.xs,
   },
   bottomLinkAction: {
-    fontWeight: '600',
+    fontSize: 14,
+    fontWeight: "700",
   },
 });

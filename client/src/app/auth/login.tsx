@@ -4,234 +4,203 @@
  * and direct authentication with the NestJS backend.
  */
 
-import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import { useRouter } from "expo-router";
+import React, { useState } from "react";
+import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import {
-  KeyboardAvoidingView,
-  Image,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  useColorScheme,
-  View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, Icon, Input, TopAppBar } from '@/components/ui';
-import { BorderRadius, Colors, Spacing } from '@/constants/theme';
-import { useAuth } from '@/context/auth-context';
+  AppShell,
+  Button,
+  Card,
+  InlineBanner,
+  Input,
+  SegmentedTabs,
+} from "@/components/ui";
+import { Spacing, TouchTarget } from "@/constants/theme";
+import { useAuth } from "@/context/auth-context";
+import { useTheme } from "@/hooks/use-theme";
+
+const AUTH_TABS = [
+  { label: "Register", value: "register" },
+  { label: "Log In", value: "login" },
+] as const;
 
 /**
  * LoginScreen Component
- * 
+ *
  * Manages user sign-in flow by validating email and password credentials,
  * issuing a call to the backend `POST /auth/login` endpoint via `AuthContext`,
  * storing returned JWT tokens, and redirecting to the main dashboard.
  */
 export default function LoginScreen() {
   const router = useRouter();
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
+  const colors = useTheme();
   const { login } = useAuth();
 
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState('');
+  const [errorMessage, setErrorMessage] = useState("");
 
   const handleLogin = async () => {
-    setErrorMessage('');
+    setErrorMessage("");
     if (!email.trim()) {
-      setErrorMessage('Please enter your email address.');
+      setErrorMessage("Please enter your email address.");
       return;
     }
     if (!password) {
-      setErrorMessage('Please enter your password.');
+      setErrorMessage("Please enter your password.");
       return;
     }
 
     setLoading(true);
     try {
       const signedInUser = await login(email.trim().toLowerCase(), password);
-      router.replace(signedInUser.role === 'admin' ? '/admin' : '/');
+      router.replace(signedInUser.role === "admin" ? "/admin" : "/");
     } catch (err: any) {
-      setErrorMessage(err.message || 'Invalid email or password. Please try again.');
+      setErrorMessage(
+        err.message || "Invalid email or password. Please try again.",
+      );
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={[styles.safeArea, { backgroundColor: colors.canvas }]}>
-      <TopAppBar
-        title="Log In"
-        showBack={true}
-        onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))}
-      />
+    <AppShell
+      keyboardAvoiding
+      bottomEdge
+      header={{
+        title: "Log In",
+        showBack: true,
+        onBack: () =>
+          router.canGoBack() ? router.back() : router.replace("/"),
+      }}
+    >
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.brandSection}>
+          <Image
+            source={require("@/assets/images/kayaconnect-logo.png")}
+            accessibilityLabel="KayaConnect logo"
+            style={styles.logo}
+          />
 
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.keyboardView}>
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}>
-          {/* Brand Anchor & Header */}
-          <View style={styles.brandSection}>
-            <Image
-              source={require('@/assets/images/kayaconnect-logo.png')}
-              accessibilityLabel="KayaConnect logo"
-              style={[styles.logo]}
+          <Text style={[styles.mainHeading, { color: colors.onSurface }]}>
+            Welcome Back
+          </Text>
+          <Text style={[styles.subHeading, { color: colors.textSecondary }]}>
+            Enter your details below to log in to your account.
+          </Text>
+        </View>
+
+        <View style={styles.tabsWrap}>
+          <SegmentedTabs
+            accessibilityLabel="Authentication mode"
+            tabs={AUTH_TABS}
+            value="login"
+            tone="primary"
+            onChange={(value) => {
+              if (value === "register") router.push("/auth/register");
+            }}
+          />
+        </View>
+
+        <Card style={styles.formCard}>
+          <Input
+            label="Email"
+            placeholder="student@msumain.edu.ph"
+            leftIcon="mail"
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoComplete="email"
+            value={email}
+            onChangeText={setEmail}
+          />
+
+          <Input
+            label="Password"
+            placeholder="Enter your password"
+            leftIcon="lock"
+            isPassword
+            autoComplete="password"
+            value={password}
+            onChangeText={setPassword}
+            onSubmitEditing={handleLogin}
+          />
+
+          {errorMessage ? (
+            <InlineBanner
+              tone="error"
+              message={errorMessage}
+              style={styles.errorBanner}
             />
+          ) : null}
 
-            <Text style={[styles.mainHeading, { color: colors.onSurface }]}>
-              Welcome Back
+          <Button
+            title="Log In"
+            rightIcon="arrow_forward"
+            loading={loading}
+            onPress={handleLogin}
+            style={styles.loginBtn}
+          />
+        </Card>
+
+        <View style={styles.bottomLinkContainer}>
+          <Text
+            style={[styles.bottomLinkText, { color: colors.onSurfaceVariant }]}
+          >
+            Don&apos;t have an account?
+          </Text>
+          <TouchableOpacity
+            accessibilityRole="link"
+            onPress={() => router.push("/auth/register")}
+            style={styles.bottomLinkButton}
+          >
+            <Text style={[styles.bottomLinkAction, { color: colors.primary }]}>
+              Register
             </Text>
-            <Text style={[styles.subHeading, { color: colors.textSecondary }]}>
-              Enter your details below to log in to your account.
-            </Text>
-          </View>
-
-          {/* Segmented Top Tabs */}
-          <View style={[styles.segmentedContainer, { backgroundColor: colors.surfaceSecondary }]}>
-            <TouchableOpacity
-              activeOpacity={0.9}
-              onPress={() => router.push('/auth/register')}
-              style={styles.segmentedTab}>
-              <Text style={[styles.segmentedInactiveText, { color: colors.onSurfaceVariant }]}>
-                Register
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              activeOpacity={0.9}
-              style={[
-                styles.segmentedTab,
-                { backgroundColor: colors.primaryContainer },
-              ]}>
-              <Text style={[styles.segmentedActiveText, { color: colors.onPrimary }]}>
-                Log In
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Credentials Card */}
-          <Card style={styles.formCard}>
-            <Input
-              label="Email Address"
-              placeholder="student@msumain.edu.ph"
-              leftIcon="mail"
-              keyboardType="email-address"
-              autoCapitalize="none"
-              value={email}
-              onChangeText={setEmail}
-            />
-
-            <Input
-              label="Password"
-              placeholder="Enter your password"
-              leftIcon="lock"
-              isPassword
-              value={password}
-              onChangeText={setPassword}
-            />
-
-            {/* Error Feedback */}
-            {errorMessage ? (
-              <View style={[styles.errorBanner, { backgroundColor: colors.alertBg }]}>
-                <Icon name="error" size={16} color={colors.alertText} />
-                <Text style={[styles.errorBannerText, { color: colors.alertText }]}>
-                  {errorMessage}
-                </Text>
-              </View>
-            ) : null}
-
-            <Button
-              title="Log In"
-              rightIcon="arrow_forward"
-              loading={loading}
-              onPress={handleLogin}
-              style={styles.loginBtn}
-            />
-          </Card>
-
-          {/* Bottom Link */}
-          <View style={styles.bottomLinkContainer}>
-            <Text style={[styles.bottomLinkText, { color: colors.onSurfaceVariant }]}>
-              Don&apos;t have an account?{' '}
-              <Text
-                onPress={() => router.push('/auth/register')}
-                style={[styles.bottomLinkAction, { color: colors.primary }]}>
-                Register
-              </Text>
-            </Text>
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+          </TouchableOpacity>
+        </View>
+      </ScrollView>
+    </AppShell>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-  },
-  keyboardView: {
-    flex: 1,
-  },
   scrollContent: {
     flexGrow: 1,
-    justifyContent: 'center',
+    justifyContent: "center",
     paddingHorizontal: Spacing.gutter,
     paddingVertical: Spacing.xl,
-    maxWidth: 480,
-    width: '100%',
-    alignSelf: 'center',
   },
   brandSection: {
-    alignItems: 'center',
-    textAlign: 'center',
+    alignItems: "center",
     marginBottom: Spacing.md,
   },
   logo: {
-    width: 100,
-    height: 100,
+    height: 96,
     marginBottom: Spacing.sm,
-    resizeMode: 'cover',
+    resizeMode: "cover",
+    width: 96,
   },
   mainHeading: {
     fontSize: 24,
-    fontWeight: '700',
+    fontWeight: "700",
     letterSpacing: -0.4,
-    marginBottom: Spacing.xs - 2,
+    marginBottom: Spacing.xs,
+    textAlign: "center",
   },
   subHeading: {
-    fontSize: 13,
-    textAlign: 'center',
+    fontSize: 14,
+    lineHeight: 20,
     maxWidth: 290,
-    top: 2,
-    lineHeight: 18,
+    textAlign: "center",
   },
-  segmentedContainer: {
-    flexDirection: 'row',
-    borderRadius: BorderRadius.lg,
-    padding: 3,
+  tabsWrap: {
     marginBottom: Spacing.md,
-  },
-  segmentedTab: {
-    flex: 1,
-    paddingVertical: Spacing.sm,
-    borderRadius: BorderRadius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segmentedActiveText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  segmentedInactiveText: {
-    fontSize: 13,
-    fontWeight: '500',
   },
   formCard: {
     marginBottom: Spacing.md,
@@ -240,26 +209,26 @@ const styles = StyleSheet.create({
     marginTop: Spacing.xs,
   },
   errorBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: Spacing.sm,
-    borderRadius: BorderRadius.md,
     marginBottom: Spacing.md,
-    gap: Spacing.xs,
-  },
-  errorBannerText: {
-    fontSize: 12,
-    flex: 1,
-    fontWeight: '500',
   },
   bottomLinkContainer: {
-    alignItems: 'center',
-    paddingVertical: Spacing.sm,
+    alignItems: "center",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: Spacing.xs,
+    justifyContent: "center",
+    paddingVertical: Spacing.xs,
   },
   bottomLinkText: {
-    fontSize: 13,
+    fontSize: 14,
+  },
+  bottomLinkButton: {
+    justifyContent: "center",
+    minHeight: TouchTarget.minSize,
+    paddingHorizontal: Spacing.xs,
   },
   bottomLinkAction: {
-    fontWeight: '700',
+    fontSize: 14,
+    fontWeight: "700",
   },
 });
