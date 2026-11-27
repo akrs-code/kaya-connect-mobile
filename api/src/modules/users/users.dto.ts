@@ -21,9 +21,8 @@ export const profileSchema = z
     availability: z
       .array(z.object({ day: z.enum(DAYS), from: time, to: time }))
       .max(14),
-    serviceArea: z
-      .array(z.string().trim().toLowerCase().min(2).max(100))
-      .max(10),
+    availabilityFlexible: z.boolean(),
+    serviceArea: z.array(z.string().trim().min(2).max(100)).max(10),
     visibility: z
       .object({
         experience: z.boolean(),
@@ -37,6 +36,23 @@ export const portfolioSchema = z.object({
   title: z.string().trim().min(1).max(100),
   description: z.string().trim().max(300).optional(),
 });
+export const cloudinaryAssetSchema = z.object({
+  url: z.string().url().max(500),
+  publicId: z.string().trim().min(1).max(300),
+  size: z
+    .number()
+    .int()
+    .min(0)
+    .max(100 * 1024 * 1024),
+});
+export const cloudinaryPortfolioSchema = cloudinaryAssetSchema.extend({
+  title: z.string().trim().min(1).max(100),
+  description: z.string().trim().max(300).optional(),
+});
 export const accountAppealSchema = z.object({
   reason: z.string().trim().min(5).max(500),
+});
+export const pushTokenSchema = z.object({
+  token: z.string().trim().min(10).max(300),
+  platform: z.enum(['ios', 'android', 'web']),
 });

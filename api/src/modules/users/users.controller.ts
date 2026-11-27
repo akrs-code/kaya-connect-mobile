@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Public } from '../../common/decorators/public.decorator';
 import { AllowRestrictedAccount } from '../../common/decorators/allow-restricted-account.decorator';
 import { ObjectIdPipe } from '../../common/pipes/object-id.pipe';
 import { ZodPipe } from '../../common/pipes/zod.pipe';
@@ -23,9 +24,12 @@ import { AssignmentsService } from '../assignments/assignments.service';
 import { ReviewsService } from '../reviews/reviews.service';
 import {
   accountAppealSchema,
+  cloudinaryAssetSchema,
+  cloudinaryPortfolioSchema,
   portfolioSchema,
   profileSchema,
   updateMeSchema,
+  pushTokenSchema,
 } from './users.dto';
 import { UsersService } from './users.service';
 
@@ -52,11 +56,30 @@ export class UsersController {
     return this.svc.submitAccountAppeal(uid, b.reason);
   }
 
+  @Post('me/push-tokens')
+  registerPushToken(
+    @CurrentUser('id') uid: string,
+    @Body(new ZodPipe(pushTokenSchema)) body: any,
+  ) {
+    return this.svc.registerPushToken(uid, body);
+  }
+
+  @Delete('me/push-tokens/:token')
+  removePushToken(@CurrentUser('id') uid: string, @Param('token') token: string) {
+    return this.svc.removePushToken(uid, token);
+  }
+
   @Patch('me') updateMe(
     @CurrentUser('id') uid: string,
     @Body(new ZodPipe(updateMeSchema)) b: any,
   ) {
     return this.svc.updateMe(uid, b);
+  }
+
+  @Delete('me')
+  @HttpCode(204)
+  async deleteMyAccount(@CurrentUser('id') uid: string) {
+    await this.svc.deleteMyAccount(uid);
   }
 
   @Put('me/profile') profile(
@@ -66,6 +89,28 @@ export class UsersController {
     return this.svc.upsertProfile(uid, b);
   }
 
+  @Get('me/saved-opportunities') savedOpportunities(
+    @CurrentUser('id') uid: string,
+  ) {
+    return this.svc.listSavedOpportunities(uid);
+  }
+
+  @Post('me/saved-opportunities/:id') saveOpportunity(
+    @CurrentUser('id') uid: string,
+    @Param('id', ObjectIdPipe) id: string,
+  ) {
+    return this.svc.saveOpportunity(uid, id);
+  }
+
+  @Delete('me/saved-opportunities/:id')
+  @HttpCode(204)
+  async removeSavedOpportunity(
+    @CurrentUser('id') uid: string,
+    @Param('id', ObjectIdPipe) id: string,
+  ) {
+    await this.svc.removeSavedOpportunity(uid, id);
+  }
+
   @Post('me/avatar')
   @UseInterceptors(ImageUpload())
   uploadAvatar(
@@ -73,6 +118,14 @@ export class UsersController {
     @UploadedFile() file: Express.Multer.File,
   ) {
     return this.svc.uploadAvatar(uid, file);
+  }
+
+  @Patch('me/avatar/cloudinary')
+  saveCloudinaryAvatar(
+    @CurrentUser('id') uid: string,
+    @Body(new ZodPipe(cloudinaryAssetSchema)) b: any,
+  ) {
+    return this.svc.saveCloudinaryAvatar(uid, b);
   }
 
   @Post('me/portfolio')
@@ -85,6 +138,14 @@ export class UsersController {
     return this.svc.addPortfolio(uid, b, file);
   }
 
+  @Post('me/portfolio/cloudinary')
+  saveCloudinaryPortfolio(
+    @CurrentUser('id') uid: string,
+    @Body(new ZodPipe(cloudinaryPortfolioSchema)) b: any,
+  ) {
+    return this.svc.saveCloudinaryPortfolio(uid, b);
+  }
+
   @Delete('me/portfolio/:id')
   @HttpCode(204)
   async removePortfolio(
@@ -94,7 +155,9 @@ export class UsersController {
     await this.svc.removePortfolio(uid, id);
   }
 
-  @Get(':id/profile') publicProfile(@Param('id', ObjectIdPipe) id: string) {
+  @Public()
+  @Get(':id/profile')
+  publicProfile(@Param('id', ObjectIdPipe) id: string) {
     return this.svc.getPublicProfile(id);
   }
 
@@ -104,7 +167,7 @@ export class UsersController {
   ) {
     return this.reviews.listForUser(id, q);
   }
-  
+
   @Get(':id/history') history(@Param('id', ObjectIdPipe) id: string) {
     return this.assignments.historyFor(id);
   }

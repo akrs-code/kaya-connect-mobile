@@ -9,13 +9,18 @@ export const ProfileSchema = new Schema(
       unique: true,
     },
     biography: { type: String, maxlength: 500, default: '' },
-    intent: { type: String, enum: ['provider', 'requester', 'both'], default: 'both' },
+    intent: {
+      type: String,
+      enum: ['provider', 'requester', 'both'],
+      default: 'both',
+    },
     skills: [{ type: String, trim: true, lowercase: true, maxlength: 40 }],
     experience: [{ title: String, description: String, years: Number }],
     availability: [
       { day: { type: String, enum: DAYS }, from: String, to: String },
     ],
-    serviceArea: [{ type: String, trim: true, lowercase: true }],
+    availabilityFlexible: { type: Boolean, default: false },
+    serviceArea: [{ type: String, trim: true }],
     portfolio: [
       {
         title: String,
