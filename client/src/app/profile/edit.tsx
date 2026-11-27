@@ -5,57 +5,100 @@
  * and managing portfolio work sample items with direct backend synchronization.
  */
 
-import { useRouter } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import { useRouter } from "expo-router";
+import React, { useEffect, useState } from "react";
 import {
-  Alert,
   Image,
-  KeyboardAvoidingView,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
-  useColorScheme,
   useWindowDimensions,
   View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { AvailabilitySlot, DayOfWeek, UpdateProfileDto } from '@/api/types';
-import { usersService } from '@/api/services/users.service';
-import { Button, Card, Chip, Icon, Input, Textarea, TopAppBar } from '@/components/ui';
-import { BorderRadius, Colors, Spacing } from '@/constants/theme';
-import { useAuth } from '@/context/auth-context';
+} from "react-native";
 import {
-  createPortfolioFormData,
+  isCloudinaryPublicUploadConfigured,
+  testCloudinaryUpload,
+  uploadImageToCloudinary,
+} from "@/api/services/cloudinary.service";
+import { usersService } from "@/api/services/users.service";
+import { AvailabilitySlot, DayOfWeek, UpdateProfileDto } from "@/api/types";
+import {
+  AppShell,
+  Avatar,
+  Button,
+  Card,
+  Chip,
+  ConfirmSheet,
+  Icon,
+  InlineBanner,
+  Input,
+  SelectionRow,
+  Textarea,
+} from "@/components/ui";
+import {
+  CAMPUS_ZONES,
+  CUSTOM_CAMPUS_ZONE,
+  normalizeCampusZone,
+} from "@/constants/campus-zones";
+import { BorderRadius, Layout, Spacing, TouchTarget } from "@/constants/theme";
+import { useAuth } from "@/context/auth-context";
+import { useTheme } from "@/hooks/use-theme";
+import { openPhotoPermissionSettings } from "@/utils/photo-permission";
+import {
   MAX_PORTFOLIO_ITEMS,
   pickPortfolioImage,
   PortfolioImageSource,
   SelectedPortfolioImage,
-} from '@/utils/portfolio-image';
+} from "@/utils/portfolio-image";
 
-const SERVICE_AREAS = [
-  'MSU Main Campus - Dorms/Halls',
-  'MSU Commercial Center',
-  'Marawi City Central',
-  'Outskirts / Neighboring Barangay',
+const SERVICE_AREAS = [...CAMPUS_ZONES, CUSTOM_CAMPUS_ZONE];
+
+const DAYS: { key: DayOfWeek; label: string; sub: string }[] = [
+  { key: "mon", label: "Mon", sub: "M" },
+  { key: "tue", label: "Tue", sub: "T" },
+  { key: "wed", label: "Wed", sub: "W" },
+  { key: "thu", label: "Thu", sub: "Th" },
+  { key: "fri", label: "Fri", sub: "F" },
+  { key: "sat", label: "Sat", sub: "Sa" },
+  { key: "sun", label: "Sun", sub: "Su" },
 ];
 
-const DAYS: Array<{ key: DayOfWeek; label: string }> = [
-  { key: 'mon', label: 'M' },
-  { key: 'tue', label: 'T' },
-  { key: 'wed', label: 'W' },
-  { key: 'thu', label: 'Th' },
-  { key: 'fri', label: 'F' },
-  { key: 'sat', label: 'Sa' },
-  { key: 'sun', label: 'Su' },
-];
+const titleFromFileName = (fileName: string) =>
+  fileName
+    .replace(/\.[^.]+$/, "")
+    .replace(/[-_]+/g, " ")
+    .trim();
 
-const titleFromFileName = (fileName: string) => fileName.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim();
+const resolveServiceAreaState = (rawArea?: string) => {
+  const trimmed = rawArea?.trim();
+  if (!trimmed) {
+    return {
+      zone: CAMPUS_ZONES[0],
+      custom: "",
+    };
+  }
+  const canonical = CAMPUS_ZONES.find(
+    (candidate) => normalizeCampusZone(candidate) === normalizeCampusZone(trimmed),
+  );
+  if (canonical) {
+    return { zone: canonical, custom: "" };
+  }
+  return { zone: CUSTOM_CAMPUS_ZONE, custom: trimmed };
+};
+
+const hasAvailabilityWindow = (
+  slots: AvailabilitySlot[] | undefined,
+  startHour: string,
+  fallback: boolean,
+) => {
+  if (!slots || slots.length === 0) return fallback;
+  return slots.some((slot) => slot.from === startHour);
+};
 
 /**
  * ProfileEditScreen Component
- * 
+ *
  * Provides an interactive interface for authenticated users to update their bio,
  * campus service areas, expertise tags, weekly availability schedule, and portfolio items.
  * Synchronizes directly with NestJS users API endpoints (`PUT /users/me/profile`,
@@ -63,95 +106,171 @@ const titleFromFileName = (fileName: string) => fileName.replace(/\.[^.]+$/, '')
  */
 export default function ProfileEditScreen() {
   const router = useRouter();
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
+  const { user, profile } = useAuth();
+
+  useEffect(() => {
+    if (user?.role === "admin") router.replace("/admin");
+  }, [router, user?.role]);
+
+  if (user?.role === "admin") return null;
+
+  return <ProfileEditForm key={profile ? "loaded" : "initial"} />;
+}
+
+function ProfileEditForm() {
+  const router = useRouter();
+  const colors = useTheme();
   const { width } = useWindowDimensions();
-  const isNarrow = width <= 380;
+  const isNarrow = width <= Layout.narrowBreakpoint;
   const { user, profile, refreshProfile } = useAuth();
 
-  // Form State initialized from current user profile
-  const [serviceArea, setServiceArea] = useState(
-    profile?.serviceArea?.[0] || 'MSU Main Campus - Dorms/Halls'
-  );
-  const [bio, setBio] = useState(profile?.biography || '');
+  const initialArea = resolveServiceAreaState(profile?.serviceArea?.[0]);
+  const [serviceArea, setServiceArea] = useState<string>(initialArea.zone);
+  const [customServiceArea, setCustomServiceArea] = useState(initialArea.custom);
+  const [bio, setBio] = useState(profile?.biography || "");
   const [skills, setSkills] = useState<string[]>(profile?.skills || []);
-  const [newSkillInput, setNewSkillInput] = useState('');
+  const [newSkillInput, setNewSkillInput] = useState("");
 
-  // Extract initial active days from availability
   const initialDays = Array.from(
-    new Set(profile?.availability?.map((a) => a.day) || ['mon', 'wed', 'fri'])
+    new Set(profile?.availability?.map((a) => a.day) || ["mon", "wed", "fri"]),
   ) as DayOfWeek[];
   const [activeDays, setActiveDays] = useState<DayOfWeek[]>(initialDays);
 
-  const [hasMorning, setHasMorning] = useState(true);
-  const [hasAfternoon, setHasAfternoon] = useState(true);
-  const [hasEvening, setHasEvening] = useState(false);
+  const [hasMorning, setHasMorning] = useState(() =>
+    hasAvailabilityWindow(profile?.availability, "08:00", true),
+  );
+  const [hasAfternoon, setHasAfternoon] = useState(() =>
+    hasAvailabilityWindow(profile?.availability, "12:00", true),
+  );
+  const [hasEvening, setHasEvening] = useState(() =>
+    hasAvailabilityWindow(profile?.availability, "17:00", false),
+  );
+  const [availabilityFlexible, setAvailabilityFlexible] = useState(
+    profile?.availabilityFlexible ?? false,
+  );
 
   const [saving, setSaving] = useState(false);
-  const [errorMessage, setErrorMessage] = useState('');
+  const [errorMessage, setErrorMessage] = useState("");
   const [portfolio, setPortfolio] = useState(profile?.portfolio || []);
-  const [selectedImage, setSelectedImage] = useState<SelectedPortfolioImage | null>(null);
-  const [portfolioTitle, setPortfolioTitle] = useState('');
-  const [portfolioDescription, setPortfolioDescription] = useState('');
+  const [selectedImage, setSelectedImage] =
+    useState<SelectedPortfolioImage | null>(null);
+  const [portfolioTitle, setPortfolioTitle] = useState("");
+  const [portfolioDescription, setPortfolioDescription] = useState("");
   const [uploadingPortfolio, setUploadingPortfolio] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
-
-  useEffect(() => {
-    if (user?.role === 'admin') router.replace('/admin/moderation');
-  }, [router, user?.role]);
+  const [testingUpload, setTestingUpload] = useState(false);
+  const [uploadTestResult, setUploadTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [pendingAvatarUri, setPendingAvatarUri] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
+  const [deletingPortfolio, setDeletingPortfolio] = useState(false);
+  const avatarPreview = pendingAvatarUri ?? user?.avatarUrl;
 
   const choosePortfolioImage = async (source: PortfolioImageSource) => {
     if (portfolio.length >= MAX_PORTFOLIO_ITEMS) {
-      setErrorMessage(`You can add up to ${MAX_PORTFOLIO_ITEMS} portfolio samples.`);
+      setErrorMessage(
+        `You can add up to ${MAX_PORTFOLIO_ITEMS} portfolio samples.`,
+      );
       return;
     }
     try {
-      setErrorMessage('');
-      const image = await pickPortfolioImage(source);
+      setErrorMessage("");
+      const image = await pickPortfolioImage(source, isCloudinaryPublicUploadConfigured());
       if (!image) return;
       setSelectedImage(image);
       setPortfolioTitle(titleFromFileName(image.fileName));
-      setPortfolioDescription('');
+      setPortfolioDescription("");
     } catch (err: any) {
-      setErrorMessage(err.message || 'Unable to select this image.');
+      setErrorMessage(err.message || "Unable to select this image.");
+    }
+  };
+
+  const runUploadTest = async () => {
+    setTestingUpload(true);
+    setUploadTestResult(null);
+    try {
+      const result = await testCloudinaryUpload();
+      setUploadTestResult({ ok: true, message: `Uploaded: ${result.public_id}` });
+    } catch (error) {
+      setUploadTestResult({ ok: false, message: error instanceof Error ? error.message : "Test upload failed." });
+    } finally {
+      setTestingUpload(false);
     }
   };
 
   const uploadAvatar = async (source: PortfolioImageSource) => {
+    if (uploadingAvatar) return;
     try {
-      setErrorMessage('');
-      const image = await pickPortfolioImage(source);
+      setErrorMessage("");
+      const image = await pickPortfolioImage(source, isCloudinaryPublicUploadConfigured());
       if (!image) return;
+      setPendingAvatarUri(image.uri);
       setUploadingAvatar(true);
-      const formData = new FormData();
-      formData.append('image', { uri: image.uri, name: image.fileName, type: image.mimeType } as any);
-      await usersService.uploadAvatar(formData);
+      let uploaded: { avatarUrl: string };
+      if (isCloudinaryPublicUploadConfigured()) {
+        const cloudinaryImage = await uploadImageToCloudinary(
+          image,
+          "kayaconnect/avatars",
+        );
+        uploaded = await usersService.saveCloudinaryAvatar({
+          url: cloudinaryImage.secure_url,
+          publicId: cloudinaryImage.public_id,
+          size: cloudinaryImage.bytes,
+        });
+      } else {
+        uploaded = await usersService.uploadAvatar(image);
+      }
+      setPendingAvatarUri(uploaded.avatarUrl);
       await refreshProfile();
+      setPendingAvatarUri(null);
     } catch (err: any) {
-      setErrorMessage(err.message || 'Unable to upload your profile photo.');
+      setPendingAvatarUri(null);
+      setErrorMessage(err.message || "Unable to upload your profile photo.");
     } finally {
       setUploadingAvatar(false);
     }
   };
 
   const uploadPortfolioImage = async () => {
+    if (uploadingPortfolio) return;
     if (!selectedImage || !portfolioTitle.trim()) {
-      setErrorMessage('Add a title before uploading this portfolio sample.');
+      setErrorMessage("Add a title before uploading this portfolio sample.");
       return;
     }
     setUploadingPortfolio(true);
-    setErrorMessage('');
+    setErrorMessage("");
     try {
-      const item = await usersService.addPortfolio(
-        createPortfolioFormData(selectedImage, portfolioTitle, portfolioDescription),
-      );
+      let item;
+      if (isCloudinaryPublicUploadConfigured()) {
+        const cloudinaryImage = await uploadImageToCloudinary(
+          selectedImage,
+          "kayaconnect/portfolio",
+        );
+        item = await usersService.saveCloudinaryPortfolio({
+          url: cloudinaryImage.secure_url,
+          publicId: cloudinaryImage.public_id,
+          size: cloudinaryImage.bytes,
+          title: portfolioTitle.trim(),
+          description: portfolioDescription.trim() || undefined,
+        });
+      } else {
+        item = await usersService.addPortfolio(
+          selectedImage,
+          portfolioTitle.trim(),
+          portfolioDescription.trim() || undefined,
+        );
+      }
       setPortfolio((current) => [...current, item]);
       setSelectedImage(null);
-      setPortfolioTitle('');
-      setPortfolioDescription('');
+      setPortfolioTitle("");
+      setPortfolioDescription("");
       await refreshProfile();
     } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to upload portfolio sample. Please try again.');
+      setErrorMessage(
+        err.message || "Failed to upload portfolio sample. Please try again.",
+      );
     } finally {
       setUploadingPortfolio(false);
     }
@@ -163,7 +282,7 @@ export default function ProfileEditScreen() {
     if (!skills.includes(trimmed)) {
       setSkills([...skills, trimmed]);
     }
-    setNewSkillInput('');
+    setNewSkillInput("");
   };
 
   const handleRemoveSkill = (skillToRemove: string) => {
@@ -172,46 +291,57 @@ export default function ProfileEditScreen() {
 
   const toggleDay = (day: DayOfWeek) => {
     setActiveDays((prev) =>
-      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]
+      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day],
     );
   };
 
-  const handleDeletePortfolio = (id?: string) => {
+  const handleDeletePortfolio = (id?: string, title = "this sample") => {
     if (!id) return;
-    Alert.alert('Remove portfolio sample?', 'This photo will be permanently removed from your profile.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Remove',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await usersService.removePortfolio(id);
-            setPortfolio((current) => current.filter((item) => item._id !== id));
-            await refreshProfile();
-          } catch (err: any) {
-            setErrorMessage(err.message || 'Failed to remove portfolio sample');
-          }
-        },
-      },
-    ]);
+    setErrorMessage("");
+    setDeleteTarget({ id, title });
+  };
+
+  const confirmDeletePortfolio = async () => {
+    if (!deleteTarget || deletingPortfolio) return;
+    try {
+      setDeletingPortfolio(true);
+      await usersService.removePortfolio(deleteTarget.id);
+      setPortfolio((current) =>
+        current.filter((item) => item._id !== deleteTarget.id),
+      );
+      setDeleteTarget(null);
+      await refreshProfile();
+    } catch (err: any) {
+      setErrorMessage(err.message || "Failed to remove portfolio sample");
+      setDeleteTarget(null);
+    } finally {
+      setDeletingPortfolio(false);
+    }
   };
 
   const handleSaveChanges = async () => {
-    setErrorMessage('');
+    if (saving) return;
+    setErrorMessage("");
+    if (
+      serviceArea === CUSTOM_CAMPUS_ZONE &&
+      customServiceArea.trim().length < 2
+    ) {
+      setErrorMessage("Enter a custom campus zone (at least 2 characters).");
+      return;
+    }
     setSaving(true);
     try {
-      // Build availability slots
       const availabilitySlots: AvailabilitySlot[] = [];
       const windowTimes: Record<string, { from: string; to: string }> = {
-        morning: { from: '08:00', to: '12:00' },
-        afternoon: { from: '12:00', to: '17:00' },
-        evening: { from: '17:00', to: '21:00' },
+        morning: { from: "08:00", to: "12:00" },
+        afternoon: { from: "12:00", to: "17:00" },
+        evening: { from: "17:00", to: "21:00" },
       };
 
       const selectedWindows = [
-        ...(hasMorning ? ['morning'] : []),
-        ...(hasAfternoon ? ['afternoon'] : []),
-        ...(hasEvening ? ['evening'] : []),
+        ...(hasMorning ? ["morning"] : []),
+        ...(hasAfternoon ? ["afternoon"] : []),
+        ...(hasEvening ? ["evening"] : []),
       ];
 
       for (const day of activeDays) {
@@ -229,8 +359,15 @@ export default function ProfileEditScreen() {
       const payload: UpdateProfileDto = {
         biography: bio.trim(),
         skills: skills.map((s) => s.trim().toLowerCase()),
-        serviceArea: [serviceArea.trim().toLowerCase()],
+        serviceArea: [
+          normalizeCampusZone(
+            serviceArea === CUSTOM_CAMPUS_ZONE
+              ? customServiceArea
+              : serviceArea,
+          ),
+        ],
         availability: availabilitySlots,
+        availabilityFlexible,
         visibility: {
           experience: true,
           availability: true,
@@ -240,420 +377,454 @@ export default function ProfileEditScreen() {
 
       await usersService.upsertProfile(payload);
       await refreshProfile();
-      router.back();
+      if (router.canGoBack()) router.back();
+      else router.replace("/profile");
     } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to save changes. Please check inputs.');
+      setErrorMessage(
+        err.message || "Failed to save changes. Please check inputs.",
+      );
     } finally {
       setSaving(false);
     }
   };
 
-  if (user?.role === 'admin') return null;
+  if (user?.role === "admin") return null;
 
   return (
-    <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={[styles.safeArea, { backgroundColor: colors.canvas }]}>
-      <TopAppBar
-        title="Edit Profile"
-        showBack={true}
-        onBack={() => router.back()}
-      />
-
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.keyboardView}>
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}>
-          {/* Avatar Identity Card */}
-          <Card style={styles.avatarCard}>
-            <View style={styles.avatarCenterCol}>
-              <View style={[styles.avatarCircle, { backgroundColor: colors.primaryContainer }]}>
-                {user?.avatarUrl ? <Image source={{ uri: user.avatarUrl }} style={styles.avatarImage} /> : (
-                  <Text style={styles.avatarLetter}>{(user?.fullName || 'U').charAt(0).toUpperCase()}</Text>
-                )}
-              </View>
-              <Text style={[styles.avatarName, { color: colors.onSurface }]}>
-                {user?.fullName}
-              </Text>
-              <Text style={[styles.avatarRole, { color: colors.secondary }]}>
-                {user?.email || 'Verified Account'}
-              </Text>
-              <View style={styles.avatarActions}>
-                <Button title="Choose photo" size="sm" variant="outline" loading={uploadingAvatar} onPress={() => uploadAvatar('library')} />
-                <Button title="Take photo" size="sm" variant="outline" disabled={uploadingAvatar} onPress={() => uploadAvatar('camera')} />
-              </View>
-            </View>
-          </Card>
-
-          {/* Basic Details Card */}
-          <Card style={styles.sectionCard}>
-            <View style={styles.cardHeaderRow}>
-              <Icon name="badge" size={18} color={colors.primary} />
-              <Text style={[styles.cardTitle, { color: colors.onSurface }]}>Basic Details</Text>
-            </View>
-
-            {/* Read-only Full Name */}
-            <Input
-              label="Name"
-              subLabel="Verified MSU ID"
-              subLabelColor={colors.secondary}
-              value={user?.fullName || ''}
-              editable={false}
-              leftIcon="lock"
-            />
-
-            {/* Service Area Picker */}
-            <View style={styles.areaPickerBlock}>
-              <Text style={[styles.fieldLabel, { color: colors.onSurface }]}>
-                Campus Service Area
-              </Text>
-              <View style={styles.areaOptionsWrap}>
-                {SERVICE_AREAS.map((area) => {
-                  const isSelected = serviceArea === area;
-                  return (
-                    <TouchableOpacity
-                      key={area}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected: isSelected }}
-                      activeOpacity={0.8}
-                      onPress={() => setServiceArea(area)}
-                      style={[
-                        styles.areaOption,
-                        {
-                          backgroundColor: isSelected ? colors.surfaceSecondary : colors.surface,
-                          borderColor: isSelected ? colors.primaryContainer : colors.border,
-                          borderWidth: isSelected ? 1.5 : 1,
-                        },
-                      ]}>
-                      <Text
-                        style={[
-                          styles.areaOptionText,
-                          {
-                            color: colors.onSurface,
-                            fontWeight: isSelected ? '600' : '400',
-                          },
-                        ]}>
-                        {area}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
-
-            {/* Bio Textarea */}
-            <Textarea
-              label="Bio"
-              placeholder="Brief overview of how you assist peers and local campus community..."
-              maxLength={250}
-              rows={3}
-              value={bio}
-              onChangeText={setBio}
-            />
-          </Card>
-
-          {/* Interactive Skills Tag Editor */}
-          <Card style={styles.sectionCard}>
-            <View style={styles.cardHeaderRow}>
-              <Icon name="auto_awesome" size={18} color={colors.primary} />
-              <Text style={[styles.cardTitle, { color: colors.onSurface }]}>Skills & Expertise</Text>
-            </View>
-
-            {/* Input & Add Button */}
-            <View style={styles.skillInputRow}>
-              <View style={styles.skillInputCol}>
-                <Input
-                  placeholder="e.g., Python, Electronics Repair"
-                  leftIcon="sell"
-                  value={newSkillInput}
-                  onChangeText={setNewSkillInput}
-                  onSubmitEditing={handleAddSkill}
-                />
-              </View>
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityLabel="Add skill"
-                activeOpacity={0.8}
-                onPress={handleAddSkill}
-                style={[styles.addSkillBtn, { backgroundColor: colors.primaryContainer }]}>
-                <Icon name="add" size={16} color={colors.onPrimary} />
-                <Text style={[styles.addSkillText, { color: colors.onPrimary }]}>Add</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Removable Tag Cloud */}
-            <View style={styles.skillsCloud}>
-              {skills.map((skill) => (
-                <Chip
-                  key={skill}
-                  label={skill}
-                  variant="tag"
-                  onRemove={() => handleRemoveSkill(skill)}
-                />
-              ))}
-            </View>
-          </Card>
-
-          {/* Weekly Schedule Availability Picker */}
-          <Card style={styles.sectionCard}>
-            <View style={styles.cardHeaderRow}>
-              <Icon name="calendar_month" size={18} color={colors.primary} />
-              <Text style={[styles.cardTitle, { color: colors.onSurface }]}>Weekly Availability</Text>
-            </View>
-
-            {/* Day Chips */}
-            <Text style={[styles.fieldLabel, { color: colors.onSurface }]}>Active Working Days</Text>
-            <View style={styles.daysGrid}>
-              {DAYS.map((d) => {
-                const isActive = activeDays.includes(d.key);
-                return (
-                  <TouchableOpacity
-                    key={d.key}
-                    activeOpacity={0.8}
-                    onPress={() => toggleDay(d.key)}
-                    style={[
-                      styles.dayButton,
-                      {
-                        backgroundColor: isActive ? colors.primaryContainer : colors.surfaceSecondary,
-                        borderColor: isActive ? colors.primaryContainer : colors.border,
-                      },
-                    ]}>
-                    <Text
-                      style={[
-                        styles.dayButtonText,
-                        { color: isActive ? colors.onPrimary : colors.onSurface },
-                      ]}>
-                      {d.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-
-            {/* Preferred Time Windows */}
-            <Text style={[styles.fieldLabel, { color: colors.onSurface, marginTop: Spacing.sm }]}>
-              Time Slots Available
-            </Text>
-            <View style={styles.timeSlotsCol}>
-              {/* Morning */}
-              <TouchableOpacity
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: hasMorning }}
-                activeOpacity={0.8}
-                onPress={() => setHasMorning((prev) => !prev)}
-                style={[
-                  styles.timeSlotRow,
-                  {
-                    backgroundColor: hasMorning ? colors.paidBg : colors.surfaceSecondary,
-                    borderColor: hasMorning ? colors.primaryContainer : colors.border,
-                  },
-                ]}>
-                <View style={styles.timeSlotLeft}>
-                  <Text style={[styles.timeSlotTitle, { color: colors.onSurface }]}>Mornings</Text>
-                  <Text style={[styles.timeSlotHours, { color: colors.onSurfaceVariant }]}>
-                    8:00 AM – 12:00 PM
-                  </Text>
-                </View>
-                <Icon
-                  name={hasMorning ? 'check_circle' : 'radio_button_unchecked'}
-                  size={18}
-                  color={hasMorning ? colors.primaryContainer : colors.outline}
-                />
-              </TouchableOpacity>
-
-              {/* Afternoon */}
-              <TouchableOpacity
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: hasAfternoon }}
-                activeOpacity={0.8}
-                onPress={() => setHasAfternoon((prev) => !prev)}
-                style={[
-                  styles.timeSlotRow,
-                  {
-                    backgroundColor: hasAfternoon ? colors.paidBg : colors.surfaceSecondary,
-                    borderColor: hasAfternoon ? colors.primaryContainer : colors.border,
-                  },
-                ]}>
-                <View style={styles.timeSlotLeft}>
-                  <Text style={[styles.timeSlotTitle, { color: colors.onSurface }]}>Afternoons</Text>
-                  <Text style={[styles.timeSlotHours, { color: colors.onSurfaceVariant }]}>
-                    12:00 PM – 5:00 PM
-                  </Text>
-                </View>
-                <Icon
-                  name={hasAfternoon ? 'check_circle' : 'radio_button_unchecked'}
-                  size={18}
-                  color={hasAfternoon ? colors.primaryContainer : colors.outline}
-                />
-              </TouchableOpacity>
-
-              {/* Evening */}
-              <TouchableOpacity
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: hasEvening }}
-                activeOpacity={0.8}
-                onPress={() => setHasEvening((prev) => !prev)}
-                style={[
-                  styles.timeSlotRow,
-                  {
-                    backgroundColor: hasEvening ? colors.paidBg : colors.surfaceSecondary,
-                    borderColor: hasEvening ? colors.primaryContainer : colors.border,
-                  },
-                ]}>
-                <View style={styles.timeSlotLeft}>
-                  <Text style={[styles.timeSlotTitle, { color: colors.onSurface }]}>Evenings</Text>
-                  <Text style={[styles.timeSlotHours, { color: colors.onSurfaceVariant }]}>
-                    5:00 PM – 9:00 PM
-                  </Text>
-                </View>
-                <Icon
-                  name={hasEvening ? 'check_circle' : 'radio_button_unchecked'}
-                  size={18}
-                  color={hasEvening ? colors.primaryContainer : colors.outline}
-                />
-              </TouchableOpacity>
-            </View>
-          </Card>
-
-          {/* Portfolio Samples Management */}
-          <Card style={styles.sectionCard}>
-              <View style={styles.cardHeaderRow}>
-                <Icon name="collections" size={18} color={colors.primary} />
-                <Text style={[styles.cardTitle, { color: colors.onSurface }]}>Portfolio Samples</Text>
-              </View>
-
-              {portfolio.length > 0 && <View style={styles.portfolioGrid}>
-                {portfolio.map((item) => (
-                  <View
-                    key={item._id}
-                    style={[styles.portfolioCard, { borderColor: colors.border }]}>
-                    <Image source={{ uri: item.imageUrl }} style={styles.portfolioImage} />
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      accessibilityLabel={`Delete ${item.title}`}
-                      onPress={() => handleDeletePortfolio(item._id)}
-                      style={[styles.deleteBtn, { backgroundColor: colors.alertBg }]}>
-                      <Icon name="delete" size={14} color={colors.alertText} />
-                    </TouchableOpacity>
-                    <View style={styles.portfolioCardFooter}>
-                      <Text style={[styles.portfolioCardTitle, { color: colors.onSurface }]} numberOfLines={1}>
-                        {item.title}
-                      </Text>
-                    </View>
-                  </View>
-                ))}
-              </View>}
-
-              {portfolio.length < MAX_PORTFOLIO_ITEMS && !selectedImage && (
-                <View style={styles.portfolioActions}>
-                  <Button title="Browse Photos" variant="outline" leftIcon="add_photo_alternate" onPress={() => choosePortfolioImage('library')} style={styles.portfolioAction} />
-                  <Button title="Use Camera" variant="outline" leftIcon="photo_camera" onPress={() => choosePortfolioImage('camera')} style={styles.portfolioAction} />
-                </View>
-              )}
-
-              {selectedImage && (
-                <View style={[styles.selectedPortfolioForm, isNarrow && styles.selectedPortfolioFormNarrow, { borderColor: colors.border, backgroundColor: colors.canvas }]}>
-                  <Image source={{ uri: selectedImage.uri }} style={styles.selectedPortfolioPreview} />
-                  <View style={styles.selectedPortfolioFields}>
-                    <Input label="Title" value={portfolioTitle} onChangeText={setPortfolioTitle} maxLength={100} />
-                    <Textarea label="Description" value={portfolioDescription} onChangeText={setPortfolioDescription} maxLength={300} rows={2} />
-                    <View style={styles.portfolioActions}>
-                      <Button title="Cancel" variant="outline" onPress={() => setSelectedImage(null)} disabled={uploadingPortfolio} style={styles.portfolioAction} />
-                      <Button title="Upload sample" loading={uploadingPortfolio} onPress={uploadPortfolioImage} style={styles.portfolioAction} />
-                    </View>
-                  </View>
-                </View>
-              )}
-            </Card>
-
-          {/* Error Banner */}
-          {errorMessage ? (
-            <View style={[styles.errorBanner, { backgroundColor: colors.alertBg }]}>
-              <Icon name="error" size={16} color={colors.alertText} />
-              <Text style={[styles.errorBannerText, { color: colors.alertText }]}>
-                {errorMessage}
-              </Text>
-            </View>
-          ) : null}
-        </ScrollView>
-      </KeyboardAvoidingView>
-
-      {/* Sticky Bottom Save Action Bar */}
-      <View style={[styles.bottomBar, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
+    <AppShell
+      keyboardAvoiding
+      header={{
+        title: "Edit Profile",
+        showBack: true,
+        onBack: () =>
+          router.canGoBack() ? router.back() : router.replace("/profile"),
+      }}
+      footer={
         <Button
           title="Save Changes"
           rightIcon="check"
           loading={saving}
           onPress={handleSaveChanges}
-          style={styles.saveBtn}
         />
-      </View>
-    </SafeAreaView>
+      }
+    >
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        <Card style={styles.avatarCard}>
+          <View style={styles.avatarCenterCol}>
+            <View style={styles.avatarWrap}>
+              <Avatar name={user?.fullName} uri={avatarPreview} size={96} />
+            </View>
+            <Text style={[styles.avatarName, { color: colors.onSurface }]}>
+              {user?.fullName}
+            </Text>
+            <Text style={[styles.avatarRole, { color: colors.secondary }]}>
+              {user?.email || "Verified Account"}
+            </Text>
+            <View style={styles.avatarActions}>
+              <Button
+                title="Choose photo"
+                size="sm"
+                variant="outline"
+                loading={uploadingAvatar}
+                onPress={() => uploadAvatar("library")}
+              />
+              <Button
+                title="Take photo"
+                size="sm"
+                variant="outline"
+                disabled={uploadingAvatar}
+                onPress={() => uploadAvatar("camera")}
+              />
+              {__DEV__ ? (
+                <Button
+                  title="Test upload"
+                  size="sm"
+                  variant="outline"
+                  loading={testingUpload}
+                  onPress={runUploadTest}
+                />
+              ) : null}
+            </View>
+          </View>
+          {__DEV__ && uploadTestResult ? (
+            <InlineBanner
+              tone={uploadTestResult.ok ? "success" : "error"}
+              message={uploadTestResult.message}
+              style={{ marginTop: Spacing.sm }}
+            />
+          ) : null}
+        </Card>
+
+        {errorMessage ? (
+          <InlineBanner
+            tone="error"
+            message={errorMessage}
+            actionLabel={
+              errorMessage.includes("Open Settings")
+                ? "Open Settings"
+                : undefined
+            }
+            actionAccessibilityLabel="Open device settings to allow photo access"
+            onAction={() => void openPhotoPermissionSettings()}
+            style={{ marginBottom: 12 }}
+          />
+        ) : null}
+
+        <Card style={styles.sectionCard}>
+          <View style={styles.cardHeaderRow}>
+            <Icon name="badge" size={18} color={colors.primary} />
+            <Text style={[styles.cardTitle, { color: colors.onSurface }]}>
+              Basic Details
+            </Text>
+          </View>
+
+          <Input
+            label="Name"
+            value={user?.fullName || ""}
+            editable={false}
+            leftIcon="lock"
+          />
+
+          <View style={styles.areaPickerBlock}>
+            <Text style={[styles.fieldLabel, { color: colors.onSurface }]}>
+              Campus Service Area
+            </Text>
+            <View style={styles.areaOptionsWrap}>
+              {SERVICE_AREAS.map((area) => (
+                <SelectionRow
+                  key={area}
+                  mode="radio"
+                  title={area}
+                  selected={serviceArea === area}
+                  onPress={() => setServiceArea(area)}
+                />
+              ))}
+              {serviceArea === CUSTOM_CAMPUS_ZONE ||
+              !CAMPUS_ZONES.includes(serviceArea as any) ? (
+                <Input
+                  label="Area"
+                  value={customServiceArea}
+                  onChangeText={setCustomServiceArea}
+                  placeholder="Enter campus zone"
+                />
+              ) : null}
+            </View>
+          </View>
+
+          <Textarea
+            label="Bio"
+            placeholder="Brief overview of how you assist peers and local campus community..."
+            maxLength={250}
+            rows={3}
+            value={bio}
+            onChangeText={setBio}
+          />
+        </Card>
+
+        <Card style={styles.sectionCard}>
+          <View style={styles.cardHeaderRow}>
+            <Icon name="auto_awesome" size={18} color={colors.primary} />
+            <Text style={[styles.cardTitle, { color: colors.onSurface }]}>
+              Skills & Expertise
+            </Text>
+          </View>
+
+          <View style={styles.skillInputRow}>
+            <View style={styles.skillInputCol}>
+              <Input
+                placeholder="e.g., Python, Electronics Repair"
+                leftIcon="sell"
+                value={newSkillInput}
+                onChangeText={setNewSkillInput}
+                onSubmitEditing={handleAddSkill}
+              />
+            </View>
+            <Button
+              title="Add"
+              leftIcon="add"
+              size="md"
+              accessibilityLabel="Add skill"
+              onPress={handleAddSkill}
+              style={styles.addSkillBtn}
+            />
+          </View>
+
+          <View style={styles.skillsCloud}>
+            {skills.map((skill) => (
+              <Chip
+                key={skill}
+                label={skill}
+                variant="tag"
+                onRemove={() => handleRemoveSkill(skill)}
+              />
+            ))}
+          </View>
+        </Card>
+
+        <Card style={styles.sectionCard}>
+          <View style={styles.cardHeaderRow}>
+            <Icon name="calendar_month" size={18} color={colors.primary} />
+            <Text style={[styles.cardTitle, { color: colors.onSurface }]}>
+              Weekly Availability
+            </Text>
+          </View>
+
+          <Text style={[styles.fieldLabel, { color: colors.onSurface }]}>
+            Active Working Days
+          </Text>
+          <View style={styles.daysGrid}>
+            {DAYS.map((d) => (
+              <Chip
+                key={d.key}
+                label={d.label}
+                subLabel={d.sub}
+                variant="day"
+                selected={activeDays.includes(d.key)}
+                onPress={() => toggleDay(d.key)}
+              />
+            ))}
+          </View>
+
+          <Text
+            style={[
+              styles.fieldLabel,
+              { color: colors.onSurface, marginTop: Spacing.sm },
+            ]}
+          >
+            Time Slots Available
+          </Text>
+          <View style={styles.timeSlotsCol}>
+            <SelectionRow
+              mode="checkbox"
+              title="Flexible hours"
+              description="My available times can vary weekly"
+              selected={availabilityFlexible}
+              onPress={() =>
+                setAvailabilityFlexible((previous) => !previous)
+              }
+            />
+            <SelectionRow
+              mode="checkbox"
+              title="Mornings"
+              description="8:00 AM – 12:00 PM"
+              selected={hasMorning}
+              onPress={() => setHasMorning((prev) => !prev)}
+            />
+            <SelectionRow
+              mode="checkbox"
+              title="Afternoons"
+              description="12:00 PM – 5:00 PM"
+              selected={hasAfternoon}
+              onPress={() => setHasAfternoon((prev) => !prev)}
+            />
+            <SelectionRow
+              mode="checkbox"
+              title="Evenings"
+              description="5:00 PM – 9:00 PM"
+              selected={hasEvening}
+              onPress={() => setHasEvening((prev) => !prev)}
+            />
+          </View>
+        </Card>
+
+        <Card style={styles.sectionCard}>
+          <View style={styles.cardHeaderRow}>
+            <Icon name="collections" size={18} color={colors.primary} />
+            <Text style={[styles.cardTitle, { color: colors.onSurface }]}>
+              Portfolio Samples
+            </Text>
+          </View>
+
+          {portfolio.length > 0 ? (
+            <View style={styles.portfolioGrid}>
+              {portfolio.map((item) => (
+                <View
+                  key={item._id}
+                  style={[styles.portfolioCard, { borderColor: colors.border }]}
+                >
+                  <Image
+                    source={{ uri: item.imageUrl }}
+                    style={styles.portfolioImage}
+                  />
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={`Delete ${item.title}`}
+                    onPress={() => handleDeletePortfolio(item._id, item.title)}
+                    style={[
+                      styles.deleteBtn,
+                      { backgroundColor: colors.alertBg },
+                    ]}
+                  >
+                    <Icon name="delete" size={16} color={colors.alertText} />
+                  </TouchableOpacity>
+                  <View style={styles.portfolioCardFooter}>
+                    <Text
+                      style={[
+                        styles.portfolioCardTitle,
+                        { color: colors.onSurface },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {item.title}
+                    </Text>
+                  </View>
+                </View>
+              ))}
+            </View>
+          ) : null}
+
+          {portfolio.length < MAX_PORTFOLIO_ITEMS && !selectedImage ? (
+            <View style={styles.portfolioActions}>
+              <Button
+                title="Browse Photos"
+                variant="outline"
+                size="sm"
+                leftIcon="add_photo_alternate"
+                onPress={() => choosePortfolioImage("library")}
+                style={styles.portfolioAction}
+              />
+              <Button
+                title="Use Camera"
+                variant="outline"
+                size="sm"
+                leftIcon="photo_camera"
+                onPress={() => choosePortfolioImage("camera")}
+                style={styles.portfolioAction}
+              />
+            </View>
+          ) : null}
+
+          {selectedImage ? (
+            <View
+              style={[
+                styles.selectedPortfolioForm,
+                isNarrow && styles.selectedPortfolioFormNarrow,
+                {
+                  borderColor: colors.border,
+                  backgroundColor: colors.canvas,
+                },
+              ]}
+            >
+              <Image
+                source={{ uri: selectedImage.uri }}
+                style={styles.selectedPortfolioPreview}
+              />
+              <View style={styles.selectedPortfolioFields}>
+                <Input
+                  label="Title"
+                  value={portfolioTitle}
+                  onChangeText={setPortfolioTitle}
+                  maxLength={100}
+                />
+                <Textarea
+                  label="Description"
+                  value={portfolioDescription}
+                  onChangeText={setPortfolioDescription}
+                  maxLength={300}
+                  rows={2}
+                />
+                <View style={styles.portfolioActions}>
+                  <Button
+                    title="Cancel"
+                    variant="outline"
+                    size="sm"
+                    onPress={() => setSelectedImage(null)}
+                    disabled={uploadingPortfolio}
+                    style={styles.portfolioAction}
+                  />
+                  <Button
+                    title="Upload sample"
+                    size="sm"
+                    loading={uploadingPortfolio}
+                    onPress={uploadPortfolioImage}
+                    style={styles.portfolioAction}
+                  />
+                </View>
+              </View>
+            </View>
+          ) : null}
+        </Card>
+
+        {errorMessage ? (
+          <InlineBanner
+            tone="error"
+            message={errorMessage}
+            actionLabel={
+              errorMessage.includes("Open Settings")
+                ? "Open Settings"
+                : undefined
+            }
+            actionAccessibilityLabel="Open device settings to allow photo access"
+            onAction={() => void openPhotoPermissionSettings()}
+          />
+        ) : null}
+      </ScrollView>
+
+      <ConfirmSheet
+        visible={Boolean(deleteTarget)}
+        title="Remove portfolio sample?"
+        message={`"${deleteTarget?.title || "This photo"}" will be permanently removed from your profile.`}
+        confirmLabel="Remove"
+        tone="danger"
+        loading={deletingPortfolio}
+        onConfirm={confirmDeletePortfolio}
+        onClose={() => !deletingPortfolio && setDeleteTarget(null)}
+      />
+    </AppShell>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-  },
-  keyboardView: {
-    flex: 1,
-  },
   scrollContent: {
+    paddingBottom: Spacing.xl,
     paddingHorizontal: Spacing.gutter,
     paddingTop: Spacing.md,
-    paddingBottom: 90,
-    maxWidth: 480,
-    width: '100%',
-    alignSelf: 'center',
   },
   avatarCard: {
     marginBottom: Spacing.md,
     paddingVertical: Spacing.md,
   },
   avatarCenterCol: {
-    alignItems: 'center',
+    alignItems: "center",
   },
-  avatarCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: BorderRadius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
+  avatarWrap: {
     marginBottom: Spacing.xs,
   },
-  avatarImage: { width: '100%', height: '100%', borderRadius: BorderRadius.full },
-  avatarActions: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.sm },
-  avatarLetter: {
-    color: '#fff',
-    fontSize: 24,
-    fontWeight: '700',
+  avatarActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: Spacing.sm,
+    justifyContent: "center",
+    marginTop: Spacing.sm,
   },
   avatarName: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   avatarRole: {
-    fontSize: 12,
+    fontSize: 13,
     marginTop: 2,
   },
   sectionCard: {
     marginBottom: Spacing.md,
   },
   cardHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: "center",
+    flexDirection: "row",
     gap: Spacing.xs,
     marginBottom: Spacing.md,
-    paddingBottom: Spacing.xs,
   },
   cardTitle: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   fieldLabel: {
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: "600",
     marginBottom: Spacing.xs,
   },
   areaPickerBlock: {
@@ -662,167 +833,94 @@ const styles = StyleSheet.create({
   areaOptionsWrap: {
     gap: Spacing.xs,
   },
-  areaOption: {
-    paddingVertical: Spacing.sm,
-    paddingHorizontal: Spacing.md,
-    borderRadius: BorderRadius.md,
-  },
-  areaOptionText: {
-    fontSize: 13,
-  },
   skillInputRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: "flex-start",
+    flexDirection: "row",
     gap: Spacing.sm,
   },
   skillInputCol: {
     flex: 1,
   },
   addSkillBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.md,
-    borderRadius: BorderRadius.md,
-    height: 44,
-    gap: 4,
-  },
-  addSkillText: {
-    fontSize: 13,
-    fontWeight: '600',
+    minHeight: TouchTarget.controlHeight,
   },
   skillsCloud: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    flexWrap: "wrap",
     marginTop: Spacing.xs,
   },
   daysGrid: {
-    flexDirection: 'row',
-    gap: 4,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: Spacing.xs,
     marginBottom: Spacing.sm,
-  },
-  dayButton: {
-    flex: 1,
-    height: 40,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dayButtonText: {
-    fontSize: 13,
-    fontWeight: '700',
   },
   timeSlotsCol: {
     gap: Spacing.xs,
   },
-  timeSlotRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: Spacing.sm + 2,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-  },
-  timeSlotLeft: {
-    flex: 1,
-  },
-  timeSlotTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  timeSlotHours: {
-    fontSize: 11,
-    marginTop: 1,
-  },
   portfolioGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: Spacing.sm,
   },
   portfolioActions: {
-    flexDirection: 'row',
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: Spacing.sm,
     marginTop: Spacing.sm,
   },
   portfolioAction: {
     flex: 1,
+    minWidth: 120,
   },
   selectedPortfolioForm: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-    borderWidth: 1,
     borderRadius: BorderRadius.md,
-    padding: Spacing.sm,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: Spacing.sm,
     marginTop: Spacing.sm,
+    padding: Spacing.sm,
+  },
+  selectedPortfolioFormNarrow: {
+    alignItems: "flex-start",
+    flexDirection: "column",
   },
   selectedPortfolioPreview: {
-    width: 88,
-    height: 88,
     borderRadius: BorderRadius.sm,
+    height: 88,
+    width: 88,
   },
   selectedPortfolioFields: {
     flex: 1,
+    width: "100%",
   },
   portfolioCard: {
-    width: '48%',
     borderRadius: BorderRadius.md,
     borderWidth: 1,
-    overflow: 'hidden',
-    position: 'relative',
+    flexBasis: "47%",
+    flexGrow: 1,
+    overflow: "hidden",
+    position: "relative",
   },
   portfolioImage: {
-    width: '100%',
-    height: 90,
+    height: 96,
+    width: "100%",
   },
   deleteBtn: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
-    width: 44,
-    height: 44,
+    alignItems: "center",
     borderRadius: BorderRadius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
+    height: TouchTarget.minSize,
+    justifyContent: "center",
+    position: "absolute",
+    right: 4,
+    top: 4,
+    width: TouchTarget.minSize,
   },
-  selectedPortfolioFormNarrow: { alignItems: 'flex-start', flexDirection: 'column' },
   portfolioCardFooter: {
-    padding: Spacing.xs,
+    padding: Spacing.xs + 2,
   },
   portfolioCardTitle: {
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  errorBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: Spacing.sm,
-    borderRadius: BorderRadius.md,
-    marginBottom: Spacing.md,
-    gap: Spacing.xs,
-  },
-  errorBannerText: {
     fontSize: 12,
-    flex: 1,
-    fontWeight: '500',
-  },
-  bottomBar: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    borderTopWidth: 1,
-    paddingHorizontal: Spacing.gutter,
-    paddingVertical: Spacing.sm + 2,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: -3 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 8,
-  },
-  saveBtn: {
-    maxWidth: 480,
-    width: '100%',
-    alignSelf: 'center',
+    fontWeight: "600",
   },
 });
-

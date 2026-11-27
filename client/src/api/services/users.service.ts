@@ -3,7 +3,7 @@
  * @description API service methods for managing current user data, public profiles, and onboarding profile attributes.
  */
 
-import { client } from '../core/client';
+import { client, uploadNativeFile } from "../core/client";
 import {
   PublicProfile,
   PortfolioItem,
@@ -11,14 +11,19 @@ import {
   User,
   UserProfile,
   UserWithProfile,
-} from '../types';
+  Review,
+  Opportunity,
+} from "../types";
 
 export const usersService = {
+  async registerPushToken(token: string, platform: "ios" | "android" | "web") {
+    return client.post("/users/me/push-tokens", { token, platform });
+  },
   /**
    * Retrieves the authenticated user's account details and associated profile record.
    */
   async getMe(): Promise<UserWithProfile> {
-    return client.get<UserWithProfile>('/users/me');
+    return client.get<UserWithProfile>("/users/me");
   },
 
   /**
@@ -26,7 +31,7 @@ export const usersService = {
    * @param data Payload containing new full name
    */
   async updateMe(data: { fullName: string }): Promise<User> {
-    return client.patch<User>('/users/me', data);
+    return client.patch<User>("/users/me", data);
   },
 
   /**
@@ -35,19 +40,64 @@ export const usersService = {
    * @param data Partial profile payload matching profileSchema
    */
   async upsertProfile(data: UpdateProfileDto): Promise<UserProfile> {
-    return client.put<UserProfile>('/users/me/profile', data);
+    return client.put<UserProfile>("/users/me/profile", data);
   },
 
-  async uploadAvatar(formData: FormData): Promise<{ avatarUrl: string }> {
-    return client.post<{ avatarUrl: string }>('/users/me/avatar', formData);
+  async uploadAvatar(file: {
+    uri: string;
+    mimeType: string;
+    fileName?: string;
+    file?: Blob;
+  }): Promise<{ avatarUrl: string }> {
+    return uploadNativeFile<{ avatarUrl: string }>("/users/me/avatar", {
+      uri: file.uri,
+      mimeType: file.mimeType,
+      fieldName: "image",
+      ...(file.fileName ? { fileName: file.fileName } : {}),
+      ...(file.file ? { file: file.file } : {}),
+    });
+  },
+
+  async saveCloudinaryAvatar(data: {
+    url: string;
+    publicId: string;
+    size: number;
+  }): Promise<{ avatarUrl: string }> {
+    return client.patch<{ avatarUrl: string }>(
+      "/users/me/avatar/cloudinary",
+      data,
+    );
   },
 
   /**
-   * Uploads a sample portfolio item with an attached photo.
-   * @param formData Form data containing title, optional description, and file binary
+   * Uploads a sample portfolio item with an attached photo through the backend multipart endpoint.
    */
-  async addPortfolio(formData: FormData): Promise<PortfolioItem> {
-    return client.post<PortfolioItem>('/users/me/portfolio', formData);
+  async addPortfolio(
+    file: { uri: string; mimeType: string; fileName?: string; file?: Blob },
+    title: string,
+    description?: string,
+  ): Promise<PortfolioItem> {
+    return uploadNativeFile<PortfolioItem>("/users/me/portfolio", {
+      uri: file.uri,
+      mimeType: file.mimeType,
+      fieldName: "image",
+      ...(file.fileName ? { fileName: file.fileName } : {}),
+      ...(file.file ? { file: file.file } : {}),
+      parameters: {
+        title: title.trim(),
+        ...(description?.trim() ? { description: description.trim() } : {}),
+      },
+    });
+  },
+
+  async saveCloudinaryPortfolio(data: {
+    url: string;
+    publicId: string;
+    size: number;
+    title: string;
+    description?: string;
+  }): Promise<PortfolioItem> {
+    return client.post<PortfolioItem>("/users/me/portfolio/cloudinary", data);
   },
 
   /**
@@ -78,8 +128,24 @@ export const usersService = {
    * Retrieves paginated community reviews for a user.
    * @param id Target user ID
    */
-  async getReviews(id: string): Promise<{ items: any[]; total: number }> {
+  async getReviews(id: string): Promise<{
+    items: Review[];
+    total: number;
+    page: number;
+    limit: number;
+  }> {
     return client.get(`/users/${id}/reviews`);
   },
-};
 
+  async listSavedOpportunities(): Promise<Opportunity[]> {
+    return client.get("/users/me/saved-opportunities");
+  },
+
+  async saveOpportunity(id: string): Promise<{ saved: true }> {
+    return client.post(`/users/me/saved-opportunities/${id}`);
+  },
+
+  async removeSavedOpportunity(id: string): Promise<void> {
+    return client.delete(`/users/me/saved-opportunities/${id}`);
+  },
+};

@@ -4,60 +4,64 @@
  * and direct transition to the main dashboard.
  */
 
-import { useRouter } from 'expo-router';
-import React from 'react';
+import { useRouter } from "expo-router";
+import React from "react";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import {
-  ScrollView,
-  StyleSheet,
-  Text,
-  useColorScheme,
-  View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, Icon, TopAppBar, WizardStepper } from '@/components/ui';
-import { BorderRadius, Colors, Spacing } from '@/constants/theme';
-import { useAuth } from '@/context/auth-context';
-import { useOnboarding } from '@/context/onboarding-context';
+  AppShell,
+  Button,
+  Card,
+  Icon,
+  SkillTag,
+  WizardStepper,
+} from "@/components/ui";
+import { BorderRadius, Shadows, Spacing } from "@/constants/theme";
+import { useAuth } from "@/context/auth-context";
+import { useOnboarding } from "@/context/onboarding-context";
+import { useTheme } from "@/hooks/use-theme";
+import { enableDeviceNotifications } from "@/utils/device-notifications";
 
 /**
  * OnboardingCompleteScreen Component
- * 
+ *
  * Success confirmation screen acknowledging verified profile submission.
  * Presents a summary of the configured preferences and routes the user into the
  * main discovery feed.
  */
 export default function OnboardingCompleteScreen() {
   const router = useRouter();
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
+  const colors = useTheme();
   const { user } = useAuth();
   const { draft } = useOnboarding();
+  const [notificationMessage, setNotificationMessage] = React.useState<
+    string | null
+  >(null);
+  const [enablingNotifications, setEnablingNotifications] =
+    React.useState(false);
 
-  const displayName = user?.fullName?.split(' ')[0] || 'Community Member';
+  const displayName = user?.fullName?.split(" ")[0] || "Community Member";
 
   const getRoleTitle = () => {
     switch (draft.intent) {
-      case 'provider':
-        return 'Service Provider';
-      case 'requester':
-        return 'Task Requester';
-      case 'both':
+      case "provider":
+        return "Service Provider";
+      case "requester":
+        return "Task Requester";
+      case "both":
       default:
-        return 'Service Provider & Requester';
+        return "Service Provider & Requester";
     }
   };
 
   return (
-    <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={[styles.safeArea, { backgroundColor: colors.canvas }]}>
-      <TopAppBar
-        title="KayaConnect"
-        showBack={false}
-      />
-
+    <AppShell
+      bottomEdge
+      header={{ title: "KayaConnect", showBack: false }}
+    >
       <ScrollView
         contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}>
-        {/* Stepper Indicator: 100% Completed */}
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.stepperContainer}>
           <WizardStepper
             step={3}
@@ -67,21 +71,27 @@ export default function OnboardingCompleteScreen() {
           />
         </View>
 
-        {/* Verification Success Header */}
         <View style={styles.celebrateSection}>
-          <View style={[styles.centralBadge, { backgroundColor: colors.secondary }]}>
-            <Icon name="check" size={32} color={colors.onSecondary} filled />
+          <View
+            style={[
+              styles.centralBadge,
+              Shadows.card,
+              { backgroundColor: colors.secondary },
+            ]}
+          >
+            <Icon name="task_alt" size={32} color={colors.onSecondary} />
           </View>
 
           <Text style={[styles.mainHeadline, { color: colors.onSurface }]}>
             Profile ready, {displayName}
           </Text>
-          <Text style={[styles.subHeadline, { color: colors.onSurfaceVariant }]}>
+          <Text
+            style={[styles.subHeadline, { color: colors.onSurfaceVariant }]}
+          >
             You can update your profile anytime.
           </Text>
         </View>
 
-        {/* Verified Profile Summary Card */}
         <Card style={styles.summaryCard}>
           <Text style={[styles.roleTitle, { color: colors.onSurface }]}>
             {getRoleTitle()}
@@ -89,181 +99,197 @@ export default function OnboardingCompleteScreen() {
 
           <View style={styles.metaRow}>
             <View style={styles.metaItem}>
-              <Icon name="location_on" size={16} color={colors.primaryContainer} />
+              <Icon
+                name="location_on"
+                size={16}
+                color={colors.primaryContainer}
+              />
               <Text style={[styles.metaText, { color: colors.onSurface }]}>
                 {draft.serviceArea}
               </Text>
             </View>
           </View>
 
-          {/* Active Skills Grid */}
-          {draft.skills.length > 0 && (
+          {draft.skills.length > 0 ? (
             <>
-              <View style={[styles.cardDivider, { backgroundColor: colors.border }]} />
+              <View
+                style={[styles.cardDivider, { backgroundColor: colors.border }]}
+              />
               <View>
                 <View style={styles.skillsHeaderRow}>
-                  <Text style={[styles.skillsHeaderTitle, { color: colors.outline }]}>
+                  <Text
+                    style={[styles.skillsHeaderTitle, { color: colors.outline }]}
+                  >
                     SKILLS
                   </Text>
-                  <Text style={[styles.skillsCount, { color: colors.primaryContainer }]}>
+                  <Text
+                    style={[
+                      styles.skillsCount,
+                      { color: colors.primaryContainer },
+                    ]}
+                  >
                     {draft.skills.length}
                   </Text>
                 </View>
 
                 <View style={styles.skillsChipsWrap}>
                   {draft.skills.map((skill) => (
-                    <View
-                      key={skill}
-                      style={[
-                        styles.enrolledSkillChip,
-                        {
-                          backgroundColor: colors.surfaceSecondary,
-                          borderColor: colors.border,
-                        },
-                      ]}>
-                      <Icon name="palette" size={14} color={colors.primaryContainer} />
-                      <Text style={[styles.enrolledSkillText, { color: colors.onSurface }]}>
-                        {skill}
-                      </Text>
-                    </View>
+                    <SkillTag key={skill} label={skill} />
                   ))}
                 </View>
               </View>
             </>
-          )}
+          ) : null}
         </Card>
 
-        {/* Go to Dashboard CTA */}
+        <Card style={styles.notificationCard}>
+          <Text style={[styles.roleTitle, { color: colors.onSurface }]}>
+            Stay updated
+          </Text>
+          <Text
+            style={[
+              styles.notificationDesc,
+              { color: colors.onSurfaceVariant },
+            ]}
+          >
+            Enable device notifications for messages, applications, and task
+            updates.
+          </Text>
+          <Button
+            title="Enable notifications"
+            variant="outline"
+            loading={enablingNotifications}
+            onPress={async () => {
+              try {
+                setEnablingNotifications(true);
+                await enableDeviceNotifications();
+                setNotificationMessage("Device notifications are enabled.");
+              } catch (error: any) {
+                setNotificationMessage(
+                  error?.message ?? "Could not enable notifications.",
+                );
+              } finally {
+                setEnablingNotifications(false);
+              }
+            }}
+          />
+          {notificationMessage ? (
+            <Text
+              style={[
+                styles.notificationMessage,
+                { color: colors.onSurfaceVariant },
+              ]}
+            >
+              {notificationMessage}
+            </Text>
+          ) : null}
+        </Card>
+
         <Button
           title="Start browsing"
           rightIcon="arrow_forward"
-          onPress={() => router.replace('/')}
+          onPress={() => router.replace("/")}
           style={styles.dashboardBtn}
         />
       </ScrollView>
-    </SafeAreaView>
+    </AppShell>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-  },
   scrollContent: {
+    paddingBottom: Spacing.xl * 2,
     paddingHorizontal: Spacing.gutter,
     paddingTop: Spacing.sm,
-    paddingBottom: Spacing.xl * 2,
-    maxWidth: 480,
-    width: '100%',
-    alignSelf: 'center',
   },
   stepperContainer: {
     marginBottom: Spacing.md,
   },
   celebrateSection: {
-    alignItems: 'center',
-    textAlign: 'center',
+    alignItems: "center",
     marginBottom: Spacing.lg,
   },
   centralBadge: {
-    width: 64,
-    height: 64,
+    alignItems: "center",
     borderRadius: BorderRadius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
+    height: 64,
+    justifyContent: "center",
     marginVertical: Spacing.md,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
+    width: 64,
   },
   mainHeadline: {
     fontSize: 22,
-    fontWeight: '700',
+    fontWeight: "700",
     letterSpacing: -0.3,
     marginBottom: 4,
-    textAlign: 'center',
+    textAlign: "center",
   },
   subHeadline: {
-    fontSize: 13,
-    textAlign: 'center',
+    fontSize: 14,
+    lineHeight: 20,
     maxWidth: 300,
+    textAlign: "center",
   },
   summaryCard: {
     marginBottom: Spacing.lg,
   },
-  summaryBadgeRow: {
-    marginBottom: Spacing.xs,
+  notificationCard: {
+    gap: Spacing.sm,
+    marginBottom: Spacing.lg,
   },
+  notificationDesc: {
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  notificationMessage: { fontSize: 13 },
   roleTitle: {
     fontSize: 18,
-    fontWeight: '600',
+    fontWeight: "600",
     marginBottom: Spacing.xs,
   },
   metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
+    alignItems: "center",
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: Spacing.xs,
     marginBottom: Spacing.sm,
   },
   metaItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: "center",
+    flexDirection: "row",
     gap: 4,
   },
   metaText: {
-    fontSize: 12,
-    fontWeight: '500',
-  },
-  bullet: {
-    fontSize: 12,
-  },
-  metaSub: {
-    fontSize: 12,
+    fontSize: 13,
+    fontWeight: "500",
   },
   cardDivider: {
     height: 1,
-    width: '100%',
     marginVertical: Spacing.sm,
+    width: "100%",
   },
   skillsHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
     marginBottom: Spacing.xs + 2,
   },
   skillsHeaderTitle: {
-    fontSize: 10,
-    fontWeight: '700',
+    fontSize: 11,
+    fontWeight: "700",
     letterSpacing: 0.5,
   },
   skillsCount: {
-    fontSize: 11,
-    fontWeight: '600',
+    fontSize: 12,
+    fontWeight: "600",
   },
   skillsChipsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: Spacing.xs,
   },
-  enrolledSkillChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 4,
-    paddingHorizontal: Spacing.sm,
-    borderRadius: BorderRadius.full,
-    borderWidth: 1,
-    gap: 4,
-  },
-  enrolledSkillText: {
-    fontSize: 12,
-    fontWeight: '500',
-    textTransform: 'capitalize',
-  },
   dashboardBtn: {
-    marginTop: Spacing.xs,
     marginBottom: Spacing.sm,
+    marginTop: Spacing.xs,
   },
 });

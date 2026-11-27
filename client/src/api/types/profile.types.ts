@@ -3,14 +3,14 @@
  * @description User profile, portfolio, schedule, and visibility contracts.
  */
 
-import { User } from './common.types';
+import { User } from "./common.types";
 
-export type DayOfWeek = 'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat';
+export type DayOfWeek = "sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat";
 
 export interface AvailabilitySlot {
   day: DayOfWeek;
   from: string; // HH:mm format
-  to: string;   // HH:mm format
+  to: string; // HH:mm format
 }
 
 export interface ExperienceItem {
@@ -37,10 +37,11 @@ export interface UserProfile {
   _id?: string;
   user: string;
   biography?: string;
-  intent?: 'provider' | 'requester' | 'both';
+  intent?: "provider" | "requester" | "both";
   skills: string[];
   experience?: ExperienceItem[];
   availability?: AvailabilitySlot[];
+  availabilityFlexible?: boolean;
   serviceArea: string[];
   portfolio?: PortfolioItem[];
   visibility?: ProfileVisibility;
@@ -56,26 +57,28 @@ export interface PublicProfile {
   id: string;
   fullName: string;
   avatarUrl?: string;
+  isMsuVerified?: boolean;
   memberSince?: string;
   biography?: string;
   skills: string[];
   serviceArea: string[];
   experience?: ExperienceItem[];
   availability?: AvailabilitySlot[];
+  availabilityFlexible?: boolean;
   portfolio?: PortfolioItem[];
   reviewSummary?: {
-    averageRating: number;
+    averageRating: number | null;
     totalReviews: number;
   };
 }
 
 export interface UpdateProfileDto {
-  intent?: 'provider' | 'requester' | 'both';
+  intent?: "provider" | "requester" | "both";
   biography?: string;
   skills?: string[];
   experience?: ExperienceItem[];
   availability?: AvailabilitySlot[];
+  availabilityFlexible?: boolean;
   serviceArea?: string[];
   visibility?: ProfileVisibility;
 }
-
