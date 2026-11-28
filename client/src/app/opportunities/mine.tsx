@@ -5,97 +5,282 @@
  * inspect applicant counts, transition to applicant selection, and create new task postings.
  */
 
-import { useRouter } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import { useFocusEffect, useRouter } from "expo-router";
+import React, { useCallback, useState } from "react";
 import {
-  Alert,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
-  useColorScheme,
   View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { applicationsService } from '@/api/services/applications.service';
-import { assignmentsService } from '@/api/services/assignments.service';
-import { opportunitiesService } from '@/api/services/opportunities.service';
-import { Assignment, Opportunity } from '@/api/types';
-import { AppBottomTabs, Button, Card, Icon, TopAppBar } from '@/components/ui';
-import { BorderRadius, Colors, Spacing } from '@/constants/theme';
-import { useAuth } from '@/context/auth-context';
+} from "react-native";
+import { applicationsService } from "@/api/services/applications.service";
+import { assignmentsService } from "@/api/services/assignments.service";
+import { opportunitiesService } from "@/api/services/opportunities.service";
+import { Assignment, Opportunity } from "@/api/types";
+import {
+  AppShell,
+  Button,
+  Card,
+  ConfirmSheet,
+  EmptyContentCard,
+  FilterPills,
+  Icon,
+  InlineBanner,
+  LoadingState,
+  OpportunityMetaGrid,
+  SkillTag,
+} from "@/components/ui";
+import { formatCampusZone } from "@/constants/campus-zones";
+import { BorderRadius, Spacing, ThemeColors, TouchTarget } from "@/constants/theme";
+import { useAuth } from "@/context/auth-context";
+import { useTheme } from "@/hooks/use-theme";
 
-type StatusTab = 'all' | 'published' | 'assigned' | 'closed' | 'draft';
+type StatusTab = "all" | "published" | "assigned" | "closed" | "draft";
+
+const STATUS_LABELS: Record<string, string> = {
+  published: "Active",
+  assigned: "In Progress",
+  closed: "Completed",
+  draft: "Draft",
+};
+
+function getListingStatusColors(
+  status: Opportunity["status"],
+  colors: ThemeColors,
+) {
+  switch (status) {
+    case "published":
+      return {
+        backgroundColor: colors.paidBg,
+        borderColor: colors.primary,
+        color: colors.paidText,
+      };
+    case "assigned":
+      return {
+        backgroundColor: colors.warningBg,
+        borderColor: colors.warningText,
+        color: colors.warningText,
+      };
+    case "closed":
+      return {
+        backgroundColor: colors.volunteerBg,
+        borderColor: colors.secondary,
+        color: colors.volunteerText,
+      };
+    case "cancelled":
+    case "removed":
+      return {
+        backgroundColor: colors.alertBg,
+        borderColor: colors.error,
+        color: colors.alertText,
+      };
+    case "draft":
+    default:
+      return {
+        backgroundColor: colors.surfaceSecondary,
+        borderColor: colors.border,
+        color: colors.onSurfaceVariant,
+      };
+  }
+}
+
+function formatLocationLabel(opp: Opportunity): string {
+  const raw = opp as unknown as Record<string, any>;
+  const candidate =
+    raw.location ?? raw.campusLocation ?? raw.venue ?? raw.locationMode;
+  if (typeof candidate === "string" && candidate.trim()) {
+    return formatCampusZone(candidate);
+  }
+  if (candidate && typeof candidate === "object") {
+    const nested =
+      candidate.area ?? candidate.label ?? candidate.name ?? candidate.address;
+    if (typeof nested === "string" && nested.trim()) {
+      return formatCampusZone(nested);
+    }
+  }
+  return "On Campus";
+}
+
+function formatTimeLabel(opp: Opportunity): string {
+  const raw = opp as unknown as Record<string, any>;
+  const textCandidate =
+    raw.schedule ?? raw.timeWindow ?? raw.timeEstimate ?? raw.duration;
+  if (typeof textCandidate === "string" && textCandidate.trim()) {
+    return textCandidate.trim();
+  }
+  if (textCandidate && typeof textCandidate === "object" && textCandidate.start) {
+    const start = new Date(textCandidate.start);
+    if (!Number.isNaN(start.valueOf())) {
+      const date = start.toLocaleDateString([], { month: "short", day: "numeric" });
+      const end = textCandidate.end ? new Date(textCandidate.end) : null;
+      const followingDay = new Date(
+        start.getFullYear(),
+        start.getMonth(),
+        start.getDate() + 1,
+      );
+      if (
+        end &&
+        !Number.isNaN(end.valueOf()) &&
+        start.getHours() === 0 &&
+        start.getMinutes() === 0 &&
+        end.getHours() === 0 &&
+        end.getMinutes() === 0 &&
+        end.valueOf() === followingDay.valueOf()
+      ) {
+        return `${date} · Whole day`;
+      }
+      const startStr = start.toLocaleTimeString([], {
+        hour: "numeric",
+        minute: "2-digit",
+      });
+      const endStr =
+        end && !Number.isNaN(end.valueOf())
+          ? `–${end.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
+          : "";
+      return `${date} · ${startStr}${endStr}`;
+    }
+  }
+
+  const dateSource =
+    raw.scheduledAt ?? raw.deadline ?? raw.dueAt ?? raw.startDate;
+  if (typeof dateSource === "string" && dateSource.trim()) {
+    const parsed = new Date(dateSource);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.toLocaleDateString([], { month: "short", day: "numeric" });
+    }
+    return dateSource.trim();
+  }
+
+  return "Flexible";
+}
+
+function formatCompensationLabel(opp: Opportunity): string {
+  const raw = opp as unknown as Record<string, any>;
+  const value =
+    raw.compensation ??
+    raw.compensationAmount ??
+    raw.compensationText ??
+    raw.budget ??
+    raw.reward ??
+    raw.amount;
+
+  if (typeof value === "number") {
+    return value > 0 ? `₱${value.toLocaleString()}` : "Volunteer";
+  }
+  if (typeof value === "string" && value.trim()) {
+    const trimmed = value.trim();
+    return /^\d+(\.\d+)?$/.test(trimmed)
+      ? `₱${Number(trimmed).toLocaleString()}`
+      : trimmed;
+  }
+  if (value && typeof value === "object") {
+    if (typeof value.amount === "number") {
+      const currency =
+        typeof value.currency === "string" && value.currency
+          ? value.currency
+          : "₱";
+      return value.amount > 0
+        ? `${currency}${value.amount.toLocaleString()}`
+        : "Volunteer";
+    }
+    if (typeof value.label === "string" && value.label.trim()) {
+      return value.label.trim();
+    }
+  }
+
+  return "—";
+}
 
 /**
  * MyListingsScreen Component
- * 
+ *
  * Provides an administrative dashboard for campus requesters to monitor their posted tasks (Screen 4.2).
  * Connects directly to `GET /opportunities/mine` and `POST /opportunities/:id/close`.
  */
 export default function MyListingsScreen() {
   const router = useRouter();
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
+  const colors = useTheme();
   const { isAuthenticated } = useAuth();
 
   const [listings, setListings] = useState<Opportunity[]>([]);
-  const [applicantCounts, setApplicantCounts] = useState<Record<string, number>>({});
-  const [assignmentIds, setAssignmentIds] = useState<Record<string, string>>({});
+  const [applicantCounts, setApplicantCounts] = useState<
+    Record<string, number>
+  >({});
+  const [assignmentIds, setAssignmentIds] = useState<Record<string, string>>(
+    {},
+  );
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [selectedTab, setSelectedTab] = useState<StatusTab>('all');
+  const [selectedTab, setSelectedTab] = useState<StatusTab>("all");
   const [closingId, setClosingId] = useState<string | null>(null);
-  const [error, setError] = useState('');
+  const [closeTarget, setCloseTarget] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
+  const [closeError, setCloseError] = useState("");
+  const [error, setError] = useState("");
 
-  const loadListings = async () => {
+  const loadListings = useCallback(async () => {
     try {
-      setError('');
+      setError("");
       const [items, assignments] = await Promise.all([
         opportunitiesService.mine(),
         assignmentsService.listMine(),
       ]);
       if (Array.isArray(items)) {
         setListings(items);
-        const byOpportunity = (assignments as Assignment[]).reduce<Record<string, string>>((result, assignment) => {
-          const opportunityId = typeof assignment.opportunity === 'string'
-            ? assignment.opportunity
-            : assignment.opportunity?._id;
-          if (opportunityId) result[opportunityId] = assignment._id;
-          return result;
-        }, {});
+        const assignmentList = Array.isArray(assignments)
+          ? (assignments as Assignment[])
+          : [];
+        const byOpportunity = assignmentList.reduce<Record<string, string>>(
+          (result, assignment) => {
+            const opportunityId =
+              typeof assignment.opportunity === "string"
+                ? assignment.opportunity
+                : assignment.opportunity?._id;
+            if (opportunityId) result[opportunityId] = assignment._id;
+            return result;
+          },
+          {},
+        );
         setAssignmentIds(byOpportunity);
 
-        // Fetch applicants count for each active listing in parallel
         const counts: Record<string, number> = {};
         await Promise.all(
           items.map(async (opp) => {
             try {
-              const apps = await applicationsService.listForOpportunity(opp._id);
-              counts[opp._id] = apps.length;
+              const apps = await applicationsService.listForOpportunity(
+                opp._id,
+              );
+              counts[opp._id] = Array.isArray(apps) ? apps.length : 0;
             } catch {
               counts[opp._id] = 0;
             }
-          })
+          }),
         );
         setApplicantCounts(counts);
       }
     } catch (err: any) {
-      setError(err?.message || 'Unable to load your listings. Please try again.');
+      setError(
+        err?.message || "Unable to load your listings. Please try again.",
+      );
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, []);
 
-  useEffect(() => {
-    if (!isAuthenticated) {
-      router.replace('/auth/login');
-      return;
-    }
-    loadListings();
-  }, [isAuthenticated]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!isAuthenticated) {
+        router.replace("/auth/login");
+        return;
+      }
+      void Promise.resolve().then(() => loadListings());
+    }, [isAuthenticated, loadListings, router]),
+  );
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -103,275 +288,185 @@ export default function MyListingsScreen() {
   };
 
   const handleCloseListing = (oppId: string, title: string) => {
-    Alert.alert(
-      'Close Opportunity Listing',
-      `Are you sure you want to close "${title}"? It will no longer accept new student applicants.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Close Listing',
-          style: 'destructive',
-          onPress: async () => {
-            setClosingId(oppId);
-            try {
-              await opportunitiesService.close(oppId);
-              await loadListings();
-            } catch (err: any) {
-              Alert.alert('Error', err.message || 'Failed to close opportunity');
-            } finally {
-              setClosingId(null);
-            }
-          },
-        },
-      ]
-    );
+    setCloseError("");
+    setCloseTarget({ id: oppId, title });
   };
 
-  // Live Metrics Calculation
-  const activeCount = listings.filter((l) => l.status === 'published').length;
-  const inProgressCount = listings.filter((l) => l.status === 'assigned').length;
-  const completedCount = listings.filter((l) => l.status === 'closed').length;
-  const draftCount = listings.filter((l) => l.status === 'draft').length;
+  const confirmCloseListing = async () => {
+    if (!closeTarget || closingId) return;
+    setClosingId(closeTarget.id);
+    setCloseError("");
+    try {
+      await opportunitiesService.close(closeTarget.id);
+      setCloseTarget(null);
+      await loadListings();
+    } catch (err: any) {
+      setCloseError(err?.message || "Failed to close opportunity");
+    } finally {
+      setClosingId(null);
+    }
+  };
 
-  // Filter listings by current tab
+  const activeCount = listings.filter((l) => l.status === "published").length;
+  const inProgressCount = listings.filter(
+    (l) => l.status === "assigned",
+  ).length;
+  const completedCount = listings.filter((l) => l.status === "closed").length;
+  const draftCount = listings.filter((l) => l.status === "draft").length;
+
   const filteredListings = listings.filter((l) => {
-    if (selectedTab === 'published') return l.status === 'published';
-    if (selectedTab === 'assigned') return l.status === 'assigned';
-    if (selectedTab === 'closed') return l.status === 'closed';
-    if (selectedTab === 'draft') return l.status === 'draft';
+    if (selectedTab === "published") return l.status === "published";
+    if (selectedTab === "assigned") return l.status === "assigned";
+    if (selectedTab === "closed") return l.status === "closed";
+    if (selectedTab === "draft") return l.status === "draft";
     return true;
   });
 
-  return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safeArea, { backgroundColor: colors.canvas }]}>
-      {/* Top Header */}
-      <TopAppBar
-        title="My Posted Listings"
-        showBack
-        onBack={() => router.replace('/')}
-      />
+  const tabs: { value: StatusTab; label: string }[] = [
+    { value: "all", label: `All · ${listings.length}` },
+    { value: "published", label: `Active · ${activeCount}` },
+    { value: "assigned", label: `In Progress · ${inProgressCount}` },
+    { value: "closed", label: `Completed · ${completedCount}` },
+    { value: "draft", label: `Drafts · ${draftCount}` },
+  ];
 
+  return (
+    <AppShell
+      header={{
+        title: "My Posted Listings",
+        showBack: true,
+        onBack: () => router.replace("/"),
+      }}
+      activeTab="listings"
+    >
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+        }
+      >
         {error ? (
-          <View style={[styles.errorBanner, { backgroundColor: colors.alertBg }]}>
-            <Text style={[styles.errorText, { color: colors.alertText }]}>{error}</Text>
-            <Button title="Retry" size="sm" variant="outline" onPress={loadListings} />
-          </View>
+          <InlineBanner
+            tone="error"
+            message={error}
+            actionLabel="Retry"
+            onAction={loadListings}
+            style={styles.errorBanner}
+          />
         ) : null}
-        {/* Hero Header Row */}
+
         <View style={styles.heroRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.heroTitle, { color: colors.onSurface }]}>My listings</Text>
-            <Text style={[styles.heroSubtitle, { color: colors.onSurfaceVariant }]}>Manage tasks and applicants.</Text>
+          <View style={styles.heroCopy}>
+            <Text style={[styles.heroTitle, { color: colors.onSurface }]}>
+              My listings
+            </Text>
+            <Text
+              style={[styles.heroSubtitle, { color: colors.onSurfaceVariant }]}
+            >
+              Manage tasks and applicants.
+            </Text>
           </View>
 
           <Button
             title="Post Task"
             leftIcon="add"
             size="sm"
-            onPress={() => router.push('/opportunities/create')}
+            onPress={() => router.push("/opportunities/create")}
           />
         </View>
 
-        {/* 3-Column Live Metrics Summary Bar */}
-        <View style={styles.metricsBar}>
-          <Card style={styles.metricCard}>
-            <View style={styles.metricCardHeader}>
-              <Text style={[styles.metricOverline, { color: colors.onSurfaceVariant }]}>ACTIVE</Text>
-              <View style={[styles.statusDot, { backgroundColor: colors.primaryContainer }]} />
-            </View>
-            <Text numberOfLines={1} style={[styles.metricValue, { color: colors.onSurface }]}>{activeCount}</Text>
-            <Text style={[styles.metricLabel, { color: colors.onSurfaceVariant }]}>Live Listings</Text>
-          </Card>
-
-          <Card style={styles.metricCard}>
-            <View style={styles.metricCardHeader}>
-              <Text style={[styles.metricOverline, { color: colors.onSurfaceVariant }]}>ASSIGNED</Text>
-              <View style={[styles.statusDot, { backgroundColor: colors.secondary }]} />
-            </View>
-            <Text numberOfLines={1} style={[styles.metricValue, { color: colors.onSurface }]}>{inProgressCount}</Text>
-            <Text style={[styles.metricLabel, { color: colors.onSurfaceVariant }]}>In Progress</Text>
-          </Card>
-
+        <View style={styles.tabsWrap}>
+          <FilterPills
+            accessibilityLabel="Listing status"
+            pills={tabs}
+            value={selectedTab}
+            onChange={setSelectedTab}
+            scrollable
+          />
         </View>
 
-        {/* Status Filter Segmented Scroll */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.tabsRow}>
-          <TouchableOpacity
-            onPress={() => setSelectedTab('all')}
-            style={[
-              styles.tabPill,
-              selectedTab === 'all'
-                ? { backgroundColor: colors.primaryContainer }
-                : { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
-            ]}>
-            <Text
-              style={[
-                styles.tabPillText,
-                { color: selectedTab === 'all' ? colors.onPrimary : colors.onSurface },
-              ]}>
-              All ({listings.length})
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={() => setSelectedTab('published')}
-            style={[
-              styles.tabPill,
-              selectedTab === 'published'
-                ? { backgroundColor: colors.primaryContainer }
-                : { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
-            ]}>
-            <Text
-              style={[
-                styles.tabPillText,
-                { color: selectedTab === 'published' ? colors.onPrimary : colors.onSurface },
-              ]}>
-              Active ({activeCount})
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={() => setSelectedTab('assigned')}
-            style={[
-              styles.tabPill,
-              selectedTab === 'assigned'
-                ? { backgroundColor: colors.primaryContainer }
-                : { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
-            ]}>
-            <Text
-              style={[
-                styles.tabPillText,
-                { color: selectedTab === 'assigned' ? colors.onPrimary : colors.onSurface },
-              ]}>
-              In Progress ({inProgressCount})
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={() => setSelectedTab('closed')}
-            style={[
-              styles.tabPill,
-              selectedTab === 'closed'
-                ? { backgroundColor: colors.primaryContainer }
-                : { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
-            ]}>
-            <Text
-              style={[
-                styles.tabPillText,
-                { color: selectedTab === 'closed' ? colors.onPrimary : colors.onSurface },
-              ]}>
-              Completed ({completedCount})
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={() => setSelectedTab('draft')}
-            style={[
-              styles.tabPill,
-              selectedTab === 'draft'
-                ? { backgroundColor: colors.primaryContainer }
-                : { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
-            ]}>
-            <Text
-              style={[
-                styles.tabPillText,
-                { color: selectedTab === 'draft' ? colors.onPrimary : colors.onSurface },
-              ]}>
-              Drafts ({draftCount})
-            </Text>
-          </TouchableOpacity>
-        </ScrollView>
-
-        {/* Listings Feed Cards */}
-        {filteredListings.length > 0 ? (
+        {loading && listings.length === 0 ? (
+          <LoadingState label="Loading listings…" />
+        ) : filteredListings.length > 0 ? (
           filteredListings.map((opp) => {
-            const isVolunteer = opp.opportunityType === 'volunteer' || opp.compensationType === 'unpaid';
-            const compAmount = opp.compensationAmount ?? opp.compensation?.amount ?? 0;
             const count = applicantCounts[opp._id] ?? 0;
             const assignmentId = assignmentIds[opp._id];
-            const locationArea =
-              typeof opp.location === 'object' && opp.location?.area ? opp.location.area : 'MSU Campus';
+            const isPublished = opp.status === "published";
+            const { color: statusTextColor, ...statusBadgeStyle } =
+              getListingStatusColors(opp.status, colors);
 
             return (
               <Card key={opp._id} style={styles.listingCard}>
-                {/* Header Row: Badge & Status */}
-                <View style={styles.cardHeader}>
-                  <View style={styles.badgeWrap}>
-                    <View style={[styles.typeBadge, { backgroundColor: isVolunteer ? colors.volunteerBg : colors.paidBg }]}>
-                      <Text style={[styles.typeBadgeText, { color: isVolunteer ? colors.secondary : colors.paidText }]}>
-                        {isVolunteer ? 'Volunteer' : 'Paid Gig'}
-                      </Text>
-                    </View>
-                    <View style={[styles.statusBadge, { backgroundColor: colors.surfaceSecondary }]}>
-                      <Text style={[styles.statusBadgeText, { color: colors.onSurfaceVariant }]}>
-                        {opp.status.toUpperCase()}
-                      </Text>
-                    </View>
-                  </View>
-
-                  <Text style={[styles.createdDate, { color: colors.outline }]}>
-                    {new Date(opp.createdAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}
-                  </Text>
-                </View>
-
-                {/* Title */}
-                <Text style={[styles.listingTitle, { color: colors.onSurface }]}>{opp.title}</Text>
-
-                {/* Location & Compensation */}
-                <View style={styles.listingMetaCol}>
-                  <View style={styles.metaItem}>
-                    <Icon name="location_on" size={15} color={colors.outline} />
-                    <Text style={[styles.metaItemText, { color: colors.onSurfaceVariant }]}>
-                      {locationArea}
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={`View ${opp.title}`}
+                  activeOpacity={0.85}
+                  onPress={() => router.push(`/opportunities/${opp._id}`)}
+                  style={styles.cardBody}
+                >
+                  <View style={styles.cardHeader}>
+                    <Text
+                      style={[styles.listingTitle, { color: colors.onSurface }]}
+                      numberOfLines={2}
+                    >
+                      {opp.title}
                     </Text>
-                  </View>
-
-                  <Text style={[styles.compText, { color: colors.primaryContainer }]}>
-                    {isVolunteer ? 'Volunteer Service' : `₱${compAmount}.00 PHP`}
-                  </Text>
-                </View>
-
-                {/* Applicant Highlight Inset Banner */}
-                {opp.status === 'published' && (
-                  <View style={[styles.applicantBanner, { backgroundColor: colors.paidBg, borderColor: colors.border }]}>
-                    <View style={styles.applicantBannerLeft}>
-                      <Icon name="groups" size={18} color={colors.primary} filled />
-                      <Text style={[styles.applicantCountText, { color: colors.paidText }]}>
-                        {count} {count === 1 ? 'Applicant' : 'Applicants'} Received
+                    <View style={[styles.statusBadge, statusBadgeStyle]}>
+                      <Text
+                        style={[
+                          styles.statusBadgeText,
+                          { color: statusTextColor },
+                        ]}
+                      >
+                        {STATUS_LABELS[opp.status] ?? opp.status}
                       </Text>
                     </View>
-                    {count > 0 && (
-                      <View style={[styles.needsReviewPill, { backgroundColor: colors.primaryContainer }]}>
-                        <Text style={[styles.needsReviewText, { color: colors.onPrimary }]}>Review</Text>
-                      </View>
-                    )}
                   </View>
-                )}
 
-                {/* Action Buttons Row */}
-                <View style={[styles.cardActionsRow, { borderTopColor: colors.border }]}>
+                  <OpportunityMetaGrid
+                    location={formatLocationLabel(opp)}
+                    time={formatTimeLabel(opp)}
+                    compensation={formatCompensationLabel(opp)}
+                    isVolunteer={opp.opportunityType === "volunteer"}
+                  />
+
+                  {opp.qualifications?.length ? (
+                    <View style={styles.skillSection}>
+                      <Text
+                        style={[styles.skillLabel, { color: colors.outline }]}
+                      >
+                        Skills needed
+                      </Text>
+                      <View style={styles.skillRow}>
+                        {opp.qualifications.slice(0, 3).map((skill) => (
+                          <SkillTag key={skill} label={skill} />
+                        ))}
+                      </View>
+                    </View>
+                  ) : null}
+                </TouchableOpacity>
+
+                <View style={styles.cardActionsRow}>
                   {assignmentId ? (
                     <Button
                       title="Open Task"
                       rightIcon="arrow_forward"
                       size="sm"
-                      onPress={() => router.push(`/assignments/${assignmentId}` as any)}
-                      style={{ flex: 1 }}
+                      onPress={() =>
+                        router.push(`/assignments/${assignmentId}` as any)
+                      }
+                      style={styles.primaryAction}
                     />
-                  ) : opp.status === 'published' && count > 0 ? (
+                  ) : isPublished && count > 0 ? (
                     <Button
-                      title={`Review Applicants (${count})`}
+                      title={`Review applicants · ${count}`}
                       rightIcon="arrow_forward"
                       size="sm"
-                      onPress={() => router.push(`/opportunities/${opp._id}/applicants`)}
-                      style={{ flex: 1 }}
+                      onPress={() =>
+                        router.push(`/opportunities/${opp._id}/applicants`)
+                      }
+                      style={styles.primaryAction}
                     />
                   ) : (
                     <Button
@@ -379,295 +474,168 @@ export default function MyListingsScreen() {
                       variant="outline"
                       size="sm"
                       onPress={() => router.push(`/opportunities/${opp._id}`)}
-                      style={{ flex: 1 }}
+                      style={styles.primaryAction}
                     />
                   )}
 
-                  {['draft', 'published'].includes(opp.status) ? <TouchableOpacity
-                    accessibilityLabel="Edit Listing"
-                    onPress={() => router.push(`/opportunities/create?id=${opp._id}`)}
-                    style={[styles.iconActionBtn, { borderColor: colors.border }]}>
-                    <Icon name="edit" size={17} color={colors.onSurfaceVariant} />
-                  </TouchableOpacity> : null}
-
-                  {opp.status === 'published' && (
+                  {["draft", "published"].includes(opp.status) ? (
                     <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel="Edit Listing"
+                      onPress={() =>
+                        router.push(`/opportunities/create?id=${opp._id}`)
+                      }
+                      style={[
+                        styles.iconActionBtn,
+                        {
+                          borderColor: colors.border,
+                          backgroundColor: colors.surface,
+                        },
+                      ]}
+                    >
+                      <Icon
+                        name="edit"
+                        size={17}
+                        color={colors.onSurfaceVariant}
+                      />
+                    </TouchableOpacity>
+                  ) : null}
+
+                  {isPublished ? (
+                    <TouchableOpacity
+                      accessibilityRole="button"
                       accessibilityLabel="Close Listing"
                       disabled={closingId === opp._id}
                       onPress={() => handleCloseListing(opp._id, opp.title)}
-                      style={[styles.iconActionBtn, { borderColor: colors.alertBg }]}>
+                      style={[
+                        styles.iconActionBtn,
+                        {
+                          borderColor: colors.alertBg,
+                          backgroundColor: colors.surface,
+                        },
+                      ]}
+                    >
                       <Icon name="cancel" size={17} color={colors.alertText} />
                     </TouchableOpacity>
-                  )}
+                  ) : null}
                 </View>
               </Card>
             );
           })
-        ) : !loading ? (
-          <Card style={styles.emptyCard}>
-            <Icon name="post_add" size={36} color={colors.outline} />
-            <Text style={[styles.emptyTitle, { color: colors.onSurface }]}>No listings in this view</Text>
-            <Text style={[styles.emptyDesc, { color: colors.onSurfaceVariant }]}>
-              Post a task to start receiving applications.
-            </Text>
-            <Button
-              title="Post task"
-              leftIcon="add"
-              size="sm"
-              onPress={() => router.push('/opportunities/create')}
-              style={{ marginTop: Spacing.sm }}
-            />
-          </Card>
-        ) : null}
+        ) : (
+          <EmptyContentCard
+            icon="post_add"
+            title="No listings in this view"
+            description="Post a task to start receiving applications."
+            action="Post task"
+            onAction={() => router.push("/opportunities/create")}
+          />
+        )}
       </ScrollView>
 
-      <AppBottomTabs active="listings" />
-    </SafeAreaView>
+      <ConfirmSheet
+        visible={Boolean(closeTarget)}
+        title="Close opportunity listing?"
+        message={`"${closeTarget?.title || "This listing"}" will stop accepting new applicants and notify pending candidates.`}
+        confirmLabel="Close Listing"
+        tone="danger"
+        loading={Boolean(closingId)}
+        error={closeError}
+        onConfirm={confirmCloseListing}
+        onClose={() => {
+          if (!closingId) {
+            setCloseTarget(null);
+            setCloseError("");
+          }
+        }}
+      />
+    </AppShell>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-  },
   scrollContent: {
+    paddingBottom: Spacing.xl,
     paddingHorizontal: Spacing.gutter,
-    paddingTop: Spacing.sm,
-    paddingBottom: 90,
-    maxWidth: 480,
-    width: '100%',
-    alignSelf: 'center',
+    paddingTop: Spacing.lg,
   },
   heroRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: Spacing.sm,
-    gap: Spacing.xs,
+    alignItems: "center",
+    flexDirection: "row",
+    gap: Spacing.sm,
+    justifyContent: "space-between",
+    marginBottom: Spacing.md,
   },
-  errorBanner: { alignItems: 'center', borderRadius: BorderRadius.md, gap: Spacing.sm, marginBottom: Spacing.sm, padding: Spacing.sm },
-  errorText: { fontSize: 12, textAlign: 'center' },
+  heroCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  errorBanner: {
+    marginBottom: Spacing.md,
+  },
   heroTitle: {
-    fontSize: 18,
-    fontWeight: '700',
+    fontSize: 28,
+    fontWeight: "700",
+    letterSpacing: -0.6,
   },
   heroSubtitle: {
-    fontSize: 11,
-    marginTop: 1,
+    fontSize: 14,
+    marginTop: 4,
   },
-  metricsBar: {
-    flexDirection: 'row',
-    gap: Spacing.xs,
-    marginBottom: Spacing.sm,
-  },
-  metricCard: {
-    flex: 1,
-    padding: Spacing.sm,
-  },
-  metricCardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 2,
-  },
-  metricOverline: {
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-  },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: BorderRadius.full,
-  },
-  metricValue: {
-    fontSize: 18,
-    fontWeight: '800',
-    flexShrink: 1,
-  },
-  metricLabel: {
-    fontSize: 10,
-    marginTop: 1,
-  },
-  tabsRow: {
-    gap: Spacing.xs,
+  tabsWrap: {
     marginBottom: Spacing.md,
-  },
-  tabPill: {
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 6,
-    borderRadius: BorderRadius.full,
-  },
-  tabPillText: {
-    fontSize: 12,
-    fontWeight: '600',
   },
   listingCard: {
+    gap: Spacing.sm,
     marginBottom: Spacing.md,
+    padding: Spacing.md,
+  },
+  cardBody: {
+    gap: Spacing.sm,
   },
   cardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: Spacing.xs,
-  },
-  badgeWrap: {
-    flexDirection: 'row',
-    gap: 4,
-  },
-  typeBadge: {
-    paddingHorizontal: 6,
+    alignItems: "center",
+    flexDirection: "row",
+    gap: Spacing.sm,
+    justifyContent: "space-between",
     paddingVertical: 2,
-    borderRadius: BorderRadius.full,
-  },
-  typeBadgeText: {
-    fontSize: 10,
-    fontWeight: '700',
   },
   statusBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: BorderRadius.sm,
-  },
-  statusBadgeText: {
-    fontSize: 9,
-    fontWeight: '700',
-  },
-  createdDate: {
-    fontSize: 11,
-  },
-  listingTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    marginBottom: Spacing.xs,
-  },
-  listingMetaCol: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: Spacing.xs,
-  },
-  metaItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  metaItemText: {
-    fontSize: 12,
-  },
-  compText: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  applicantBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: Spacing.sm,
-    borderRadius: BorderRadius.md,
+    borderRadius: BorderRadius.full,
     borderWidth: 1,
-    marginTop: 4,
-    marginBottom: Spacing.xs,
-  },
-  applicantBannerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  applicantCountText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  needsReviewPill: {
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: BorderRadius.sm,
-  },
-  needsReviewText: {
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  cardActionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    borderTopWidth: 1,
-    paddingTop: Spacing.xs,
-    marginTop: 4,
-  },
-  iconActionBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyCard: {
-    alignItems: 'center',
-    paddingVertical: Spacing.xl,
-    gap: Spacing.xs,
-  },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  emptyDesc: {
-    fontSize: 12,
-    textAlign: 'center',
-    paddingHorizontal: Spacing.lg,
-  },
-  // Sticky Bottom Navigation Bar
-  bottomNavBar: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    borderTopWidth: 1,
-    elevation: 8,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-  },
-  bottomNavContent: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    alignItems: 'center',
-    maxWidth: 480,
-    width: '100%',
-    alignSelf: 'center',
+    paddingHorizontal: 10,
     paddingVertical: 4,
   },
-  navItem: {
-    alignItems: 'center',
+  statusBadgeText: {
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  listingTitle: {
     flex: 1,
-    paddingVertical: 2,
+    fontSize: 17,
+    fontWeight: "700",
+    lineHeight: 22,
   },
-  navLabel: {
-    fontSize: 10,
-    fontWeight: '500',
+  cardActionsRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: Spacing.xs,
     marginTop: 2,
   },
-  navLabelActive: {
-    fontSize: 10,
-    fontWeight: '700',
-    marginTop: 2,
+  primaryAction: {
+    flex: 1,
+    minWidth: 140,
   },
-  floatingFabWrap: {
-    alignItems: 'center',
-    marginTop: -18,
+  iconActionBtn: {
+    alignItems: "center",
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    height: TouchTarget.minSize,
+    justifyContent: "center",
+    width: TouchTarget.minSize,
   },
-  floatingFab: {
-    width: 44,
-    height: 44,
-    borderRadius: BorderRadius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 4,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-  },
+  skillSection: { gap: Spacing.xs },
+  skillLabel: { fontSize: 10, fontWeight: "700", textTransform: "uppercase" },
+  skillRow: { flexDirection: "row", flexWrap: "wrap", gap: Spacing.xs },
 });

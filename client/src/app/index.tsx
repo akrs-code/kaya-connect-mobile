@@ -5,1048 +5,587 @@
  * and direct navigation to opportunity details, applications tracking, and user profile.
  */
 
-import { useRouter } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import { useFocusEffect, useRouter } from "expo-router";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Modal,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
-  useColorScheme,
   View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { applicationsService } from '@/api/services/applications.service';
-import { categoriesService, Category } from '@/api/services/categories.service';
-import { opportunitiesService, OpportunityQuery } from '@/api/services/opportunities.service';
-import { Opportunity, OpportunityType } from '@/api/types';
-import { AppBottomTabs, Badge, Button, Card, Icon, TopAppBar } from '@/components/ui';
-import { BorderRadius, Colors, Spacing } from '@/constants/theme';
-import { useAuth } from '@/context/auth-context';
+} from "react-native";
+import { applicationsService } from "@/api/services/applications.service";
+import { assignmentsService } from "@/api/services/assignments.service";
+import {
+  opportunitiesService,
+  OpportunityQuery,
+} from "@/api/services/opportunities.service";
+import {
+  Application,
+  Assignment,
+  Opportunity,
+  OpportunityType,
+} from "@/api/types";
+import {
+  AppShell,
+  Button,
+  Card,
+  EmptyContentCard,
+  EmptyState,
+  FilterPills,
+  Icon,
+  InlineBanner,
+  LoadingState,
+  OpportunityCard,
+  OpportunityFilterSheet,
+  OpportunityFilterState,
+  SearchBar,
+} from "@/components/ui";
+import { BorderRadius, Spacing, TouchTarget } from "@/constants/theme";
+import { useAuth } from "@/context/auth-context";
+import { useTheme } from "@/hooks/use-theme";
+import { getNextStep, NextStep } from "@/utils/next-step";
 
-type FilterType = 'all' | 'gig' | 'freelance' | 'volunteer' | 'part_time';
-
-interface FilterState {
-  type: FilterType;
-  compensationType?: 'paid' | 'unpaid';
-  category?: string;
-  area?: string;
-  minAmount?: number;
-}
+type FilterType = "all" | "gig" | "freelance" | "volunteer" | "part_time";
 
 /**
  * HomeScreen Component
- * 
+ *
  * Serves as the primary discovery canvas for campus opportunities (Screen 3.1).
  * Connects directly to `GET /opportunities` with full server-side search, category taxonomy,
  * campus location filtering, and houses the interactive Filter Bottom Sheet (Screen 3.2).
  */
 export default function HomeScreen() {
   const router = useRouter();
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
-  const { user, isAuthenticated, logout, sessionError, retrySession } = useAuth();
+  const colors = useTheme();
+  const { user, profile, isAuthenticated, sessionError, retrySession } =
+    useAuth();
 
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
+  const [totalOpportunities, setTotalOpportunities] = useState(0);
+  const [page, setPage] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [activeTab, setActiveTab] = useState<FilterType>('all');
-  const [activeAreaChip, setActiveAreaChip] = useState<string>('');
+  const [loadError, setLoadError] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [submittedQuery, setSubmittedQuery] = useState("");
+  const [activeTab, setActiveTab] = useState<FilterType>("all");
   const [myAppsCount, setMyAppsCount] = useState<number>(0);
+  const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [applications, setApplications] = useState<Application[]>([]);
+  const [journeyLoading, setJourneyLoading] = useState(false);
+  const [journeyError, setJourneyError] = useState(false);
+  const searchInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const feedRequestRef = useRef(0);
+  const journeyRequestRef = useRef(0);
 
-  // Filter Sheet Modal State (Screen 3.2)
   const [filterModalVisible, setFilterModalVisible] = useState(false);
-  const [filters, setFilters] = useState<FilterState>({
-    type: 'all',
-  });
+  const [filters, setFilters] = useState<OpportunityFilterState>({});
+  const [appliedFilters, setAppliedFilters] = useState<OpportunityFilterState>(
+    {},
+  );
+  const closeFilterModal = useCallback(() => setFilterModalVisible(false), []);
 
   useEffect(() => {
-    if (user?.role === 'admin') router.replace('/admin/moderation');
+    if (user?.role === "admin") router.replace("/admin");
   }, [router, user?.role]);
 
-  const loadData = async (queryOverride?: Partial<OpportunityQuery>) => {
-    try {
-      const q: OpportunityQuery = {
-        limit: 20,
-        ...(searchQuery.trim() ? { q: searchQuery.trim() } : {}),
-        ...(activeTab !== 'all' ? { type: activeTab as OpportunityType } : {}),
-        ...(activeAreaChip ? { area: activeAreaChip } : {}),
-        ...queryOverride,
-      };
+  const loadData = useCallback(
+    async (
+      queryOverride?: Partial<OpportunityQuery>,
+      filterOverride = appliedFilters,
+      append = false,
+    ) => {
+      const requestId = ++feedRequestRef.current;
+      try {
+        if (append) setLoadMoreError(false);
+        else setLoadError(false);
+        const q: OpportunityQuery = {
+          limit: 20,
+          page: 1,
+          ...(submittedQuery ? { q: submittedQuery } : {}),
+          ...(activeTab !== "all"
+            ? { type: activeTab as OpportunityType }
+            : {}),
+          ...queryOverride,
+        };
 
-      if (filters.compensationType) {
-        q.compensationType = filters.compensationType;
-      }
-      if (filters.category) {
-        q.category = filters.category;
-      }
-      if (filters.area) {
-        q.area = filters.area;
-      }
-
-      const [oppsRes, catsRes] = await Promise.all([
-        opportunitiesService.list(q),
-        categories.length === 0 ? categoriesService.list().catch(() => []) : Promise.resolve(categories),
-      ]);
-
-      if (oppsRes && oppsRes.items) {
-        let filteredItems = oppsRes.items;
-        if (filters.minAmount && filters.minAmount > 0) {
-          filteredItems = filteredItems.filter((item) => {
-            const amt = item.compensationAmount ?? item.compensation?.amount ?? 0;
-            return amt >= filters.minAmount!;
-          });
+        if (filterOverride.compensationType) {
+          q.compensationType = filterOverride.compensationType;
         }
-        setOpportunities(filteredItems);
-      }
+        if (filterOverride.category) {
+          q.category = filterOverride.category;
+        }
+        if (filterOverride.area) {
+          q.area = filterOverride.area;
+        }
 
-      if (catsRes && catsRes.length > 0 && categories.length === 0) {
-        setCategories(catsRes);
-      }
-    } catch {
-      // Offline or network error handled gracefully
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  };
+        const oppsRes = await opportunitiesService.list(q);
+        if (requestId !== feedRequestRef.current) return;
 
-  const loadUserApplicationsCount = async () => {
-    if (!isAuthenticated) return;
-    try {
-      const apps = await applicationsService.listMine();
-      if (Array.isArray(apps)) {
-        const activeCount = apps.filter((a) => a.status === 'submitted' || a.status === 'selected').length;
-        setMyAppsCount(activeCount);
+        if (oppsRes && oppsRes.items) {
+          let filteredItems = oppsRes.items;
+          if (filterOverride.minAmount && filterOverride.minAmount > 0) {
+            filteredItems = filteredItems.filter((item) => {
+              const amt =
+                item.compensationAmount ?? item.compensation?.amount ?? 0;
+              return amt >= filterOverride.minAmount!;
+            });
+          }
+          setOpportunities((previous) =>
+            append ? [...previous, ...filteredItems] : filteredItems,
+          );
+          setTotalOpportunities(oppsRes.total);
+          setPage(q.page ?? 1);
+        }
+      } catch {
+        if (requestId !== feedRequestRef.current) return;
+        if (append) setLoadMoreError(true);
+        else setLoadError(true);
+      } finally {
+        if (requestId === feedRequestRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
-    } catch {
-      // Handled silently
+    },
+    [activeTab, appliedFilters, submittedQuery],
+  );
+
+  const loadJourney = useCallback(async () => {
+    const requestId = ++journeyRequestRef.current;
+    if (!isAuthenticated || user?.role === "admin") {
+      setAssignments([]);
+      setApplications([]);
+      setMyAppsCount(0);
+      setJourneyError(false);
+      return;
     }
-  };
+    setJourneyLoading(true);
+    setJourneyError(false);
+    const [tasksResult, applicationsResult] = await Promise.allSettled([
+      assignmentsService.listMine(),
+      applicationsService.listMine(),
+    ]);
+    if (requestId !== journeyRequestRef.current) return;
+    if (tasksResult.status === "fulfilled") setAssignments(tasksResult.value);
+    else setAssignments([]);
+    if (applicationsResult.status === "fulfilled") {
+      setApplications(applicationsResult.value);
+      setMyAppsCount(
+        applicationsResult.value.filter(
+          (item) => item.status === "submitted" || item.status === "selected",
+        ).length,
+      );
+    } else {
+      setApplications([]);
+      setMyAppsCount(0);
+    }
+    setJourneyError(
+      tasksResult.status === "rejected" &&
+        applicationsResult.status === "rejected",
+    );
+    setJourneyLoading(false);
+  }, [isAuthenticated, user?.role]);
 
   useEffect(() => {
-    loadData();
-    loadUserApplicationsCount();
-  }, [activeTab, activeAreaChip]);
+    void Promise.resolve().then(() => loadData());
+  }, [loadData]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadJourney();
+    }, [loadJourney]),
+  );
 
   const onRefresh = async () => {
     setRefreshing(true);
     await loadData();
-    await loadUserApplicationsCount();
+    await loadJourney();
+  };
+
+  const onLoadMore = async () => {
+    if (loadingMore || page * 20 >= totalOpportunities) return;
+    setLoadingMore(true);
+    await loadData({ page: page + 1 }, appliedFilters, true);
+    setLoadingMore(false);
   };
 
   const handleSearchSubmit = () => {
     setLoading(true);
-    loadData({ q: searchQuery.trim() });
+    const query = searchQuery.trim();
+    setSubmittedQuery(query);
+    if (query === submittedQuery) void loadData({ q: query });
   };
 
   const handleApplyFilterSheet = () => {
     setFilterModalVisible(false);
     setLoading(true);
-    loadData();
+    setAppliedFilters(filters);
   };
 
   const handleResetFilters = () => {
-    setFilters({ type: 'all' });
-    setActiveTab('all');
-    setActiveAreaChip('');
+    const resetFilters: OpportunityFilterState = {};
+    setFilters(resetFilters);
+    setAppliedFilters(resetFilters);
+    setActiveTab("all");
+    setSearchQuery("");
+    setSubmittedQuery("");
     setFilterModalVisible(false);
     setLoading(true);
-    loadData({ type: undefined, area: undefined, compensationType: undefined, category: undefined });
   };
 
-  const formatSchedule = (schedule?: string | { start: string; end: string }) => {
-    if (!schedule) return 'Flexible Campus Schedule';
-    if (typeof schedule === 'string') return schedule;
-    try {
-      const d = new Date(schedule.start);
-      return `${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} • ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-    } catch {
-      return 'Scheduled Task';
-    }
-  };
+  const nextStep: NextStep = isAuthenticated
+    ? getNextStep(assignments, applications, user?.id, profile?.intent)
+    : {
+        status: "Welcome to KayaConnect",
+        tone: "info",
+        title: "Find your place in the community",
+        description:
+          "Create an account to apply for work, volunteer, or post a task.",
+        action: "Create an account",
+        route: "/auth/register",
+      };
+  const nextStepPillColors = {
+    info: {
+      backgroundColor: colors.paidBg,
+      borderColor: colors.primary,
+      color: colors.paidText,
+    },
+    success: {
+      backgroundColor: colors.volunteerBg,
+      borderColor: colors.secondary,
+      color: colors.volunteerText,
+    },
+    warning: {
+      backgroundColor: colors.warningBg,
+      borderColor: colors.warningText,
+      color: colors.warningText,
+    },
+    danger: {
+      backgroundColor: colors.alertBg,
+      borderColor: colors.error,
+      color: colors.alertText,
+    },
+  }[nextStep.tone];
+  const { color: nextStepPillTextColor, ...nextStepPillStyle } =
+    nextStepPillColors;
 
-  const formatLocation = (loc?: string | { area: string; address?: string }) => {
-    if (!loc) return 'MSU Main Campus';
-    if (typeof loc === 'string') return loc;
-    return loc.address ? `${loc.area} (${loc.address})` : loc.area;
-  };
-
-  const getRequesterName = (req: string | { fullName: string; [key: string]: any }) => {
-    if (!req) return 'Campus Member';
-    if (typeof req === 'string') return 'Verified Requester';
-    return req.fullName || 'Verified Requester';
-  };
-
-  if (user?.role === 'admin') return null;
+  if (user?.role === "admin") return null;
 
   return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safeArea, { backgroundColor: colors.canvas }]}>
-      <TopAppBar
-        title="KayaConnect"
-        showBack={false}
-        rightAction={
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel={isAuthenticated ? 'Log out' : 'Log in'}
-            onPress={isAuthenticated ? logout : () => router.push('/auth/login')}
-            style={[styles.headerAuthAction, { borderColor: colors.border }]}>
-            <Icon name={isAuthenticated ? 'logout' : 'person'} size={20} color={colors.primary} />
-          </TouchableOpacity>
-        }
-      />
-
-      <View style={[styles.browseControls, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
-        {sessionError ? (
-          <View style={[styles.sessionBanner, { backgroundColor: colors.warningBg }]}> 
-            <Text style={[styles.sessionBannerText, { color: colors.warningText }]}>{sessionError}</Text>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Retry session" onPress={retrySession}>
-              <Text style={[styles.sessionRetryText, { color: colors.warningText }]}>Retry</Text>
-            </TouchableOpacity>
-          </View>
-        ) : null}
-        {/* Search Bar & Filter Button Row */}
-        <View style={styles.searchRow}>
-          <View style={[styles.searchBox, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border }]}>
-            <Icon name="search" size={18} color={colors.outline} />
-            <TextInput
-              style={[styles.searchInput, { color: colors.onSurface }]}
-              placeholder="Search gigs, tutoring, repairs..."
-              placeholderTextColor={colors.outline}
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              onSubmitEditing={handleSearchSubmit}
-              returnKeyType="search"
-            />
-            {searchQuery ? (
-              <TouchableOpacity onPress={() => { setSearchQuery(''); loadData({ q: '' }); }}>
-                <Icon name="close" size={16} color={colors.outline} />
-              </TouchableOpacity>
-            ) : null}
-          </View>
-
-          <TouchableOpacity
-            accessibilityLabel="Filter opportunities"
-            onPress={() => setFilterModalVisible(true)}
-            style={[styles.filterIconBtn, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border }]}>
-            <Icon name="tune" size={18} color={colors.onSurface} />
-          </TouchableOpacity>
-        </View>
-
-        {/* Horizontal Primary Category Pills */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.categoryPillsScroll}>
-          <TouchableOpacity
-            onPress={() => setActiveTab('all')}
-            style={[
-              styles.pillBtn,
-              activeTab === 'all'
-                ? { backgroundColor: colors.primaryContainer }
-                : { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
-            ]}>
-            <Text
-              style={[
-                styles.pillText,
-                { color: activeTab === 'all' ? colors.onPrimary : colors.onSurface },
-              ]}>
-              All
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={() => setActiveTab('gig')}
-            style={[
-              styles.pillBtn,
-              activeTab === 'gig'
-                ? { backgroundColor: colors.primaryContainer }
-                : { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
-            ]}>
-            <Text
-              style={[
-                styles.pillText,
-                { color: activeTab === 'gig' ? colors.onPrimary : colors.onSurface },
-              ]}>
-              Paid Gigs
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={() => setActiveTab('volunteer')}
-            style={[
-              styles.pillBtn,
-              activeTab === 'volunteer'
-                ? { backgroundColor: colors.primaryContainer }
-                : { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
-            ]}>
-            <Text
-              style={[
-                styles.pillText,
-                { color: activeTab === 'volunteer' ? colors.onPrimary : colors.onSurface },
-              ]}>
-              Volunteer
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={() => setActiveTab('freelance')}
-            style={[
-              styles.pillBtn,
-              activeTab === 'freelance'
-                ? { backgroundColor: colors.primaryContainer }
-                : { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
-            ]}>
-            <Text
-              style={[
-                styles.pillText,
-                { color: activeTab === 'freelance' ? colors.onPrimary : colors.onSurface },
-              ]}>
-              Freelance
-            </Text>
-          </TouchableOpacity>
-        </ScrollView>
-      </View>
-
-      {/* Quick Chips Sub-filter Bar */}
-      <View style={[styles.quickChipsBar, { backgroundColor: colors.canvas, borderBottomColor: colors.border }]}>
-        <View style={styles.quickChipsContent}>
-          <Text style={[styles.filterPrefix, { color: colors.outline }]}>Filter:</Text>
-
-          <TouchableOpacity
-            onPress={() => setActiveAreaChip(activeAreaChip === 'dorms' ? '' : 'dorms')}
-            style={[
-              styles.subChip,
-              activeAreaChip === 'dorms'
-                ? { backgroundColor: colors.primaryContainer, borderColor: colors.primaryContainer }
-                : { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}>
-            <Icon
-              name="near_me"
-              size={13}
-              color={activeAreaChip === 'dorms' ? colors.onPrimary : colors.primary}
-            />
-            <Text
-              style={[
-                styles.subChipText,
-                { color: activeAreaChip === 'dorms' ? colors.onPrimary : colors.onSurface },
-              ]}>
-              Near Me (Dorms)
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={() => setActiveAreaChip(activeAreaChip === 'commercial center' ? '' : 'commercial center')}
-            style={[
-              styles.subChip,
-              activeAreaChip === 'commercial center'
-                ? { backgroundColor: colors.primaryContainer, borderColor: colors.primaryContainer }
-                : { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}>
-            <Icon
-              name="storefront"
-              size={13}
-              color={activeAreaChip === 'commercial center' ? colors.onPrimary : colors.secondary}
-            />
-            <Text
-              style={[
-                styles.subChipText,
-                { color: activeAreaChip === 'commercial center' ? colors.onPrimary : colors.onSurface },
-              ]}>
-              Commercial Center
-            </Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      {/* Feed Area */}
+    <AppShell
+      header={{ title: "KayaConnect", showBack: false }}
+      activeTab="browse"
+      applicationCount={myAppsCount}
+    >
       <ScrollView
-        contentContainerStyle={styles.feedScroll}
+        contentContainerStyle={styles.pageScroll}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
-        {/* Feed Meta Count Header */}
-        <View style={styles.feedMetaRow}>
-          <Text style={[styles.feedCountText, { color: colors.onSurfaceVariant }]}>
-            Showing {opportunities.length} active {opportunities.length === 1 ? 'opening' : 'openings'}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+        }
+      >
+        <View style={styles.intro}>
+          <Text style={[styles.greeting, { color: colors.onSurfaceVariant }]}>
+            {user?.fullName
+              ? `Hello, ${user.fullName.split(" ")[0]}`
+              : "Welcome to KayaConnect"}
+          </Text>
+          <Text style={[styles.pageTitle, { color: colors.onSurface }]}>
+            What’s next for you?
           </Text>
         </View>
 
-        {/* Opportunity Card Stream */}
-        {opportunities.length > 0 ? (
-          opportunities.map((opp) => {
-            const isVolunteer = opp.opportunityType === 'volunteer' || opp.compensationType === 'unpaid';
-            const compAmount = opp.compensationAmount ?? opp.compensation?.amount ?? 0;
-            const compUnit = opp.compensationUnit === 'per_hour' ? '/ hour' : '/ task';
-            const requesterName = getRequesterName(opp.requester);
-            const skills = opp.qualifications || opp.skillsRequired || [];
+        <Card
+          style={[
+            styles.heroCard,
+            {
+              backgroundColor: colors.backgroundSelected,
+              borderColor: colors.primaryContainer,
+            },
+          ]}
+        >
+          <View style={styles.heroCardHeader}>
+            {!journeyLoading && !journeyError ? (
+              <View style={[styles.heroStatusPill, nextStepPillStyle]}>
+                <Text
+                  style={[styles.heroStatus, { color: nextStepPillTextColor }]}
+                  numberOfLines={1}
+                >
+                  {nextStep.status}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+          {journeyLoading && !assignments.length && !applications.length ? (
+            <View style={styles.heroLoading}>
+              <Text
+                style={[
+                  styles.heroDescription,
+                  { color: colors.onSurfaceVariant },
+                ]}
+              >
+                Finding your next step…
+              </Text>
+            </View>
+          ) : journeyError ? (
+            <>
+              <Text style={[styles.heroTitle, { color: colors.onSurface }]}>
+                Your next step is unavailable
+              </Text>
+              <Text
+                style={[
+                  styles.heroDescription,
+                  { color: colors.onSurfaceVariant },
+                ]}
+              >
+                Check your connection and try again.
+              </Text>
+              <Button
+                title="Try again"
+                size="md"
+                onPress={loadJourney}
+                style={styles.heroAction}
+              />
+            </>
+          ) : (
+            <>
+              <Text style={[styles.heroTitle, { color: colors.onSurface }]}>
+                {nextStep.title}
+              </Text>
+              <Text
+                style={[
+                  styles.heroDescription,
+                  { color: colors.onSurfaceVariant },
+                ]}
+              >
+                {nextStep.description}
+              </Text>
+              <Button
+                title={nextStep.action}
+                size="md"
+                rightIcon="arrow_forward"
+                onPress={() =>
+                  nextStep.route === "#browse"
+                    ? searchInputRef.current?.focus()
+                    : router.push(nextStep.route as any)
+                }
+                style={styles.heroAction}
+              />
+            </>
+          )}
+        </Card>
 
-            return (
-              <Card
-                key={opp._id}
-                style={styles.oppCard}>
-                <TouchableOpacity
-                  activeOpacity={0.9}
-                  onPress={() => router.push(`/opportunities/${opp._id}`)}>
-                  {/* Card Header: Requester Profile & Type Badge */}
-                  <View style={styles.cardTopRow}>
-                    <View style={styles.requesterMetaRow}>
-                      <View style={[styles.requesterAvatar, { backgroundColor: isVolunteer ? colors.volunteerBg : colors.paidBg }]}>
-                        <Text style={[styles.requesterInitial, { color: isVolunteer ? colors.secondary : colors.primary }]}>
-                          {requesterName.charAt(0).toUpperCase()}
-                        </Text>
-                      </View>
-                      <View>
-                        <Text style={[styles.requesterName, { color: colors.onSurface }]}>
-                          {requesterName}
-                        </Text>
-                        <Text style={[styles.postedTime, { color: colors.outline }]}>
-                          Active Campus Listing
-                        </Text>
-                      </View>
-                    </View>
+        <Text style={[styles.discoveryTitle, { color: colors.onSurface }]}>
+          Find opportunities
+        </Text>
 
-                    <Badge
-                      label={isVolunteer ? 'Volunteer' : 'Paid Gig'}
-                      variant={isVolunteer ? 'volunteer' : 'paid'}
-                    />
-                  </View>
-
-                  {/* Title */}
-                  <Text style={[styles.oppTitle, { color: colors.onSurface }]}>
-                    {opp.title}
-                  </Text>
-
-                  {/* Location & Schedule */}
-                  <View style={styles.metaInfoCol}>
-                    <View style={styles.metaRow}>
-                      <Icon name="location_on" size={15} color={colors.outline} />
-                      <Text style={[styles.metaText, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
-                        {formatLocation(opp.location)}
-                      </Text>
-                    </View>
-                    <View style={styles.metaRow}>
-                      <Icon name="schedule" size={15} color={colors.outline} />
-                      <Text style={[styles.metaText, { color: colors.onSurfaceVariant }]}>
-                        {formatSchedule(opp.schedule)}
-                      </Text>
-                    </View>
-                  </View>
-
-                  {/* Description Snippet */}
-                  <Text style={[styles.oppDesc, { color: colors.onSurfaceVariant }]} numberOfLines={2}>
-                    {opp.description}
-                  </Text>
-
-                  {/* Skills Tag Cloud */}
-                  {skills.length > 0 && (
-                    <View style={styles.skillsTagRow}>
-                      {skills.slice(0, 3).map((skill) => (
-                        <View
-                          key={skill}
-                          style={[styles.skillChip, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border }]}>
-                          <Text style={[styles.skillChipText, { color: colors.onSurfaceVariant }]}>
-                            {skill}
-                          </Text>
-                        </View>
-                      ))}
-                    </View>
-                  )}
-
-                  {/* Card Footer: Price & Direct CTA */}
-                  <View style={[styles.cardFooter, { borderTopColor: colors.border }]}>
-                    <View>
-                      <Text style={[styles.compLabel, { color: colors.outline }]}>COMPENSATION</Text>
-                      {isVolunteer ? (
-                        <Text style={[styles.compAmount, { color: colors.secondary }]}>
-                          Volunteer / Civic Aid
-                        </Text>
-                      ) : (
-                        <Text style={[styles.compAmount, { color: colors.primaryContainer }]}>
-                          ₱{compAmount}{' '}
-                          <Text style={[styles.compUnit, { color: colors.onSurfaceVariant }]}>
-                            {compUnit}
-                          </Text>
-                        </Text>
-                      )}
-                    </View>
-
-                    <Button
-                      title="View Details"
-                      rightIcon="arrow_forward"
-                      size="sm"
-                      onPress={() => router.push(`/opportunities/${opp._id}`)}
-                    />
-                  </View>
-                </TouchableOpacity>
-              </Card>
-            );
-          })
-        ) : !loading ? (
-          <Card style={styles.emptyCard}>
-            <Icon name="travel_explore" size={36} color={colors.outline} />
-            <Text style={[styles.emptyTitle, { color: colors.onSurface }]}>
-              No matching listings found
-            </Text>
-            <Text style={[styles.emptyDesc, { color: colors.onSurfaceVariant }]}>
-              Try adjusting your search criteria or resetting filters to see available opportunities.
-            </Text>
-            <Button
-              title="Reset Filters"
-              variant="outline"
-              size="sm"
-              onPress={handleResetFilters}
-              style={{ marginTop: Spacing.sm }}
+        <View style={styles.browseControls}>
+          {sessionError ? (
+            <InlineBanner
+              tone="warning"
+              message={sessionError}
+              actionLabel="Retry"
+              actionAccessibilityLabel="Retry session"
+              onAction={retrySession}
+              style={styles.sessionBanner}
             />
-          </Card>
-        ) : null}
+          ) : null}
+
+          <View style={styles.searchRow}>
+            <SearchBar
+              inputRef={searchInputRef}
+              accessibilityLabel="Search opportunities"
+              placeholder="Search gigs, tutoring, repairs..."
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              onClear={() => {
+                setSearchQuery("");
+                setSubmittedQuery("");
+              }}
+              onSubmitEditing={handleSearchSubmit}
+              containerStyle={styles.searchFlex}
+            />
+
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Filter opportunities"
+              onPress={() => setFilterModalVisible(true)}
+              style={[
+                styles.filterIconBtn,
+                {
+                  backgroundColor: colors.surfaceSecondary,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Icon name="tune" size={18} color={colors.onSurface} />
+            </TouchableOpacity>
+          </View>
+
+          <FilterPills
+            accessibilityLabel="Opportunity type"
+            pills={
+              [
+                { label: "All", value: "all" },
+                { label: "Paid Gigs", value: "gig" },
+                { label: "Volunteer", value: "volunteer" },
+                { label: "Freelance", value: "freelance" },
+              ] as const
+            }
+            value={activeTab}
+            onChange={setActiveTab}
+            scrollable
+          />
+        </View>
+
+        <View style={styles.feedScroll}>
+          {loading ? (
+            <LoadingState label="Loading opportunities…" />
+          ) : loadError ? (
+            <EmptyState
+              icon="error"
+              title="Unable to load opportunities"
+              description="Check your connection and try again."
+              action="Try again"
+              onAction={() => {
+                setLoading(true);
+                loadData();
+              }}
+            />
+          ) : opportunities.length > 0 ? (
+            opportunities.map((opp) => (
+              <OpportunityCard
+                key={opp._id}
+                opportunity={opp}
+                onPress={() => router.push(`/opportunities/${opp._id}`)}
+              />
+            ))
+          ) : !loading && page * 20 < totalOpportunities ? (
+            <Text style={[styles.moreHint, { color: colors.onSurfaceVariant }]}>
+              Continue to see more listings that match your filters.
+            </Text>
+          ) : !loading ? (
+            <EmptyContentCard
+              icon="travel_explore"
+              title="No matching listings found"
+              description="Try adjusting your search criteria or resetting filters."
+              action="Reset filters"
+              onAction={handleResetFilters}
+            />
+          ) : null}
+          {!loadError && page * 20 < totalOpportunities ? (
+            <Button
+              title={
+                loadMoreError ? "Retry loading more" : "Load more opportunities"
+              }
+              variant="outline"
+              loading={loadingMore}
+              onPress={onLoadMore}
+              style={styles.loadMoreButton}
+            />
+          ) : null}
+        </View>
       </ScrollView>
 
-      {/* Screen 3.2: Filter Bottom Sheet Modal */}
-      <Modal
+      <OpportunityFilterSheet
         visible={filterModalVisible}
-        transparent={true}
-        animationType="slide"
-        onRequestClose={() => setFilterModalVisible(false)}>
-        <View style={styles.modalBackdrop}>
-          <Pressable style={styles.modalDismissArea} onPress={() => setFilterModalVisible(false)} />
-          <View style={[styles.modalSheet, { backgroundColor: colors.surface }]}>
-            {/* Sheet Handle */}
-            <View style={styles.sheetHandleRow}>
-              <View style={[styles.sheetHandle, { backgroundColor: colors.border }]} />
-            </View>
-
-            {/* Sheet Header */}
-            <View style={[styles.sheetHeader, { borderBottomColor: colors.border }]}>
-              <TouchableOpacity onPress={handleResetFilters}>
-                <Text style={[styles.resetText, { color: colors.onSurfaceVariant }]}>Reset All</Text>
-              </TouchableOpacity>
-              <Text style={[styles.sheetTitle, { color: colors.onSurface }]}>Filter Opportunities</Text>
-              <TouchableOpacity onPress={() => setFilterModalVisible(false)}>
-                <Icon name="close" size={20} color={colors.onSurface} />
-              </TouchableOpacity>
-            </View>
-
-            {/* Filter Controls Body */}
-            <ScrollView style={styles.sheetBody} showsVerticalScrollIndicator={false}>
-              {/* 1. Compensation Type */}
-              <View style={styles.filterSection}>
-                <Text style={[styles.sectionHeading, { color: colors.onSurface }]}>
-                  Compensation & Opportunity Type
-                </Text>
-                <View style={styles.filterOptionsCol}>
-                  <TouchableOpacity
-                    onPress={() => setFilters({ ...filters, compensationType: undefined })}
-                    style={[
-                      styles.filterRadioRow,
-                      {
-                        borderColor: !filters.compensationType ? colors.primaryContainer : colors.border,
-                        backgroundColor: !filters.compensationType ? colors.surfaceSecondary : colors.surface,
-                      },
-                    ]}>
-                    <Text style={[styles.filterRadioLabel, { color: colors.onSurface }]}>All Opportunities</Text>
-                    {!filters.compensationType && (
-                      <Icon name="check_circle" size={18} color={colors.primaryContainer} filled />
-                    )}
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    onPress={() => setFilters({ ...filters, compensationType: 'paid' })}
-                    style={[
-                      styles.filterRadioRow,
-                      {
-                        borderColor: filters.compensationType === 'paid' ? colors.primaryContainer : colors.border,
-                        backgroundColor: filters.compensationType === 'paid' ? colors.surfaceSecondary : colors.surface,
-                      },
-                    ]}>
-                    <Text style={[styles.filterRadioLabel, { color: colors.onSurface }]}>Paid Gigs Only</Text>
-                    {filters.compensationType === 'paid' && (
-                      <Icon name="check_circle" size={18} color={colors.primaryContainer} filled />
-                    )}
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    onPress={() => setFilters({ ...filters, compensationType: 'unpaid' })}
-                    style={[
-                      styles.filterRadioRow,
-                      {
-                        borderColor: filters.compensationType === 'unpaid' ? colors.primaryContainer : colors.border,
-                        backgroundColor: filters.compensationType === 'unpaid' ? colors.surfaceSecondary : colors.surface,
-                      },
-                    ]}>
-                    <Text style={[styles.filterRadioLabel, { color: colors.onSurface }]}>Volunteer Tasks Only</Text>
-                    {filters.compensationType === 'unpaid' && (
-                      <Icon name="check_circle" size={18} color={colors.primaryContainer} filled />
-                    )}
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              {/* 2. Campus Service Area */}
-              <View style={styles.filterSection}>
-                <Text style={[styles.sectionHeading, { color: colors.onSurface }]}>
-                  Campus Location / Zone
-                </Text>
-                <View style={styles.pillsWrap}>
-                  {['MSU Main Campus', 'Dorms & Residential Halls', 'Commercial Center', 'Marawi City Central'].map(
-                    (area) => {
-                      const isSel = filters.area === area.toLowerCase();
-                      return (
-                        <TouchableOpacity
-                          key={area}
-                          onPress={() =>
-                            setFilters({
-                              ...filters,
-                              area: isSel ? undefined : area.toLowerCase(),
-                            })
-                          }
-                          style={[
-                            styles.chipOption,
-                            {
-                              backgroundColor: isSel ? colors.primaryContainer : colors.surfaceSecondary,
-                              borderColor: isSel ? colors.primaryContainer : colors.border,
-                            },
-                          ]}>
-                          <Text style={[styles.chipOptionText, { color: isSel ? colors.onPrimary : colors.onSurface }]}>
-                            {area}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    }
-                  )}
-                </View>
-              </View>
-
-              {/* 3. Minimum Compensation */}
-              <View style={styles.filterSection}>
-                <Text style={[styles.sectionHeading, { color: colors.onSurface }]}>
-                  Minimum Compensation (PHP)
-                </Text>
-                <View style={styles.pillsWrap}>
-                  {[0, 300, 500, 1000].map((amt) => {
-                    const isSel = (filters.minAmount || 0) === amt;
-                    return (
-                      <TouchableOpacity
-                        key={amt}
-                        onPress={() => setFilters({ ...filters, minAmount: amt })}
-                        style={[
-                          styles.chipOption,
-                          {
-                            backgroundColor: isSel ? colors.primaryContainer : colors.surfaceSecondary,
-                            borderColor: isSel ? colors.primaryContainer : colors.border,
-                          },
-                        ]}>
-                        <Text style={[styles.chipOptionText, { color: isSel ? colors.onPrimary : colors.onSurface }]}>
-                          {amt === 0 ? 'Any Amount' : `₱${amt}+`}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
-            </ScrollView>
-
-            {/* Sticky Action Footer */}
-            <View style={[styles.sheetFooter, { borderTopColor: colors.border }]}>
-              <Button
-                title="Apply Filters"
-                rightIcon="arrow_forward"
-                onPress={handleApplyFilterSheet}
-              />
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      <AppBottomTabs active="browse" applicationCount={myAppsCount} />
-    </SafeAreaView>
+        filters={filters}
+        onChange={setFilters}
+        onApply={handleApplyFilterSheet}
+        onReset={handleResetFilters}
+        onClose={closeFilterModal}
+      />
+    </AppShell>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
+  pageScroll: {
+    paddingBottom: Spacing.xl,
+  },
+  intro: {
+    paddingBottom: Spacing.lg,
+    paddingHorizontal: Spacing.gutter,
+    paddingTop: Spacing.xl,
+  },
+  greeting: { fontSize: 14, fontWeight: "500", marginBottom: 4 },
+  pageTitle: {
+    fontSize: 30,
+    fontWeight: "700",
+    letterSpacing: -0.8,
+    lineHeight: 36,
+  },
+  heroCard: {
+    gap: Spacing.sm,
+    marginHorizontal: Spacing.gutter,
+    padding: Spacing.lg,
+  },
+  heroCardHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "flex-start",
+    marginBottom: Spacing.xs,
+  },
+  heroStatusPill: {
+    borderRadius: BorderRadius.full,
+    borderWidth: 1,
+    maxWidth: "85%",
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 5,
+  },
+  heroStatus: { fontSize: 12, fontWeight: "700" },
+  heroTitle: {
+    fontSize: 22,
+    fontWeight: "700",
+    letterSpacing: -0.45,
+    lineHeight: 28,
+  },
+  heroDescription: { fontSize: 15, lineHeight: 22 },
+  heroLoading: { justifyContent: "center", minHeight: 66 },
+  heroAction: { marginTop: Spacing.sm, width: "100%" },
+  discoveryTitle: {
+    fontSize: 21,
+    fontWeight: "700",
+    letterSpacing: -0.35,
+    marginBottom: Spacing.md,
+    marginHorizontal: Spacing.gutter,
+    marginTop: Spacing.xl,
   },
   browseControls: {
-    borderBottomWidth: 1,
-    paddingHorizontal: Spacing.gutter,
-    paddingTop: Spacing.sm,
     paddingBottom: Spacing.sm,
+    paddingHorizontal: Spacing.gutter,
   },
-  sessionBanner: { alignItems: 'center', borderRadius: BorderRadius.md, flexDirection: 'row', gap: Spacing.sm, justifyContent: 'space-between', marginBottom: Spacing.sm, padding: Spacing.sm },
-  sessionBannerText: { flex: 1, fontSize: 12, lineHeight: 17 },
-  sessionRetryText: { fontSize: 12, fontWeight: '700', padding: Spacing.xs },
-  headerAuthAction: {
-    width: 34,
-    height: 34,
-    borderRadius: BorderRadius.full,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+  sessionBanner: {
+    marginBottom: Spacing.sm,
   },
   searchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
+    alignItems: "center",
+    flexDirection: "row",
+    gap: Spacing.sm,
     marginBottom: Spacing.sm,
   },
-  searchBox: {
+  searchFlex: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.sm,
-    height: 40,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    gap: Spacing.xs,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 13,
-    padding: 0,
   },
   filterIconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  categoryPillsScroll: {
-    gap: Spacing.xs,
-  },
-  pillBtn: {
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 6,
-    borderRadius: BorderRadius.full,
-  },
-  pillText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  quickChipsBar: {
-    borderBottomWidth: 1,
-    paddingHorizontal: Spacing.gutter,
-    paddingVertical: 6,
-  },
-  quickChipsContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-  },
-  filterPrefix: {
-    fontSize: 11,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  subChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 4,
-    borderRadius: BorderRadius.full,
-    borderWidth: 1,
-  },
-  subChipText: {
-    fontSize: 11,
-    fontWeight: '500',
-  },
-  feedScroll: {
-    paddingHorizontal: Spacing.gutter,
-    paddingTop: Spacing.sm,
-    paddingBottom: 85,
-    maxWidth: 480,
-    width: '100%',
-    alignSelf: 'center',
-  },
-  feedMetaRow: {
-    marginBottom: Spacing.sm,
-  },
-  feedCountText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  oppCard: {
-    marginBottom: Spacing.md,
-  },
-  cardTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: Spacing.xs,
-  },
-  requesterMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-  },
-  requesterAvatar: {
-    width: 32,
-    height: 32,
-    borderRadius: BorderRadius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  requesterInitial: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  requesterName: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  postedTime: {
-    fontSize: 10,
-  },
-  oppTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    marginBottom: Spacing.xs,
-  },
-  metaInfoCol: {
-    gap: 2,
-    marginBottom: Spacing.xs,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  metaText: {
-    fontSize: 12,
-    flex: 1,
-  },
-  oppDesc: {
-    fontSize: 13,
-    lineHeight: 18,
-    marginBottom: Spacing.sm,
-  },
-  skillsTagRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 4,
-    marginBottom: Spacing.sm,
-  },
-  skillChip: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    alignItems: "center",
     borderRadius: BorderRadius.sm,
     borderWidth: 1,
+    height: TouchTarget.controlHeight,
+    justifyContent: "center",
+    width: TouchTarget.controlHeight,
   },
-  skillChipText: {
-    fontSize: 10,
-    fontWeight: '500',
-  },
-  cardFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderTopWidth: 1,
-    paddingTop: Spacing.xs,
-  },
-  compLabel: {
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-  },
-  compAmount: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  compUnit: {
-    fontSize: 11,
-    fontWeight: '400',
-  },
-  emptyCard: {
-    alignItems: 'center',
-    paddingVertical: Spacing.xl,
-    gap: Spacing.xs,
-  },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  emptyDesc: {
-    fontSize: 12,
-    textAlign: 'center',
-    paddingHorizontal: Spacing.lg,
-  },
-  // Modal Bottom Sheet (Screen 3.2)
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.45)',
-    justifyContent: 'flex-end',
-  },
-  modalDismissArea: {
-    flex: 1,
-  },
-  modalSheet: {
-    borderTopLeftRadius: BorderRadius.xl,
-    borderTopRightRadius: BorderRadius.xl,
-    maxHeight: '80%',
-    paddingBottom: Spacing.lg,
-  },
-  sheetHandleRow: {
-    alignItems: 'center',
-    paddingTop: Spacing.sm,
-    paddingBottom: 4,
-  },
-  sheetHandle: {
-    width: 36,
-    height: 4,
-    borderRadius: BorderRadius.full,
-  },
-  sheetHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: Spacing.gutter,
-    paddingVertical: Spacing.sm,
-    borderBottomWidth: 1,
-  },
-  resetText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  sheetTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  sheetBody: {
-    paddingHorizontal: Spacing.gutter,
-    paddingVertical: Spacing.md,
-  },
-  filterSection: {
-    marginBottom: Spacing.lg,
-  },
-  sectionHeading: {
-    fontSize: 13,
-    fontWeight: '600',
-    marginBottom: Spacing.xs,
-  },
-  filterOptionsCol: {
-    gap: Spacing.xs,
-  },
-  filterRadioRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: Spacing.sm,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-  },
-  filterRadioLabel: {
-    fontSize: 13,
-    fontWeight: '500',
-  },
-  pillsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.xs,
-  },
-  chipOption: {
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 6,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-  },
-  chipOptionText: {
-    fontSize: 12,
-    fontWeight: '500',
-  },
-  sheetFooter: {
+  feedScroll: {
+    gap: Spacing.md,
     paddingHorizontal: Spacing.gutter,
     paddingTop: Spacing.sm,
-    borderTopWidth: 1,
   },
-  // Sticky Bottom Navigation Bar
-  bottomNavBar: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    borderTopWidth: 1,
-    elevation: 8,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-  },
-  bottomNavContent: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    alignItems: 'center',
-    maxWidth: 480,
-    width: '100%',
-    alignSelf: 'center',
-    paddingVertical: 4,
-  },
-  navItem: {
-    alignItems: 'center',
-    flex: 1,
-    paddingVertical: 2,
-  },
-  navIconContainer: {
-    position: 'relative',
-  },
-  badgeBubble: {
-    position: 'absolute',
-    top: -3,
-    right: -8,
-    paddingHorizontal: 4,
-    height: 14,
-    borderRadius: BorderRadius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  badgeText: {
-    fontSize: 9,
-    fontWeight: '700',
-  },
-  navLabel: {
-    fontSize: 10,
-    fontWeight: '500',
-    marginTop: 2,
-  },
-  navLabelActive: {
-    fontSize: 10,
-    fontWeight: '700',
-    marginTop: 2,
-  },
-  activeIndicator: {
-    width: 14,
-    height: 2,
-    borderRadius: BorderRadius.full,
-    marginTop: 2,
-  },
-  inactiveIndicator: {
-    width: 14,
-    height: 2,
-    marginTop: 2,
-  },
-  centerFabContainer: {
-    alignItems: 'center',
-    marginTop: -16,
-    flex: 1,
-  },
-  centerFab: {
-    width: 42,
-    height: 42,
-    borderRadius: BorderRadius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 4,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 3,
-  },
+  loadMoreButton: { marginTop: Spacing.sm },
+  moreHint: { fontSize: 14, lineHeight: 20, marginBottom: Spacing.sm },
 });

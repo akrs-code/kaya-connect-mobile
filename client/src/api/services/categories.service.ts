@@ -3,7 +3,7 @@
  * @description API service for retrieving campus opportunity taxonomy categories.
  */
 
-import { client } from '../core/client';
+import { client } from "../core/client";
 
 export interface Category {
   _id: string;
@@ -17,7 +17,6 @@ export const categoriesService = {
    * Fetches all active opportunity categories for filtering and taxonomy tagging.
    */
   async list(): Promise<Category[]> {
-    return client.get<Category[]>('/categories');
+    return client.get<Category[]>("/categories");
   },
 };
-
