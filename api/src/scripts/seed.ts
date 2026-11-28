@@ -14,19 +14,30 @@ import { AppModule } from '../app.module';
   const User = app.get<Model<any>>(getModelToken('User'));
   const Profile = app.get<Model<any>>(getModelToken('Profile'));
 
+  // Fixed taxonomy for the pilot. Categories are intentionally not managed at runtime.
   for (const name of [
-    'Cleaning',
-    'Minor Repairs',
-    'Tutoring',
-    'Event Preparation',
-    'Graphic Design',
+    'Cleaning and Household Help',
+    'Repairs and Maintenance',
+    'Tutoring and Education',
+    'Technology and IT Support',
+    'Creative and Design Services',
+    'Events and Hospitality',
+    'Errands and Delivery',
+    'Moving and Manual Labor',
+    'Gardening and Outdoor Work',
+    'Care and Personal Assistance',
+    'Food and Cooking Services',
+    'Administrative and Office Support',
     'Other',
   ])
     await Category.updateOne(
       { name },
-      { $setOnInsert: { name } },
+      { $setOnInsert: { name, isActive: true } },
       { upsert: true },
     );
+
+  // Existing databases may have an inactive Other category from a prior seed.
+  await Category.updateOne({ name: 'Other' }, { $set: { isActive: true } });
 
   const email = cfg.get('ADMIN_SEED_EMAIL'),
     pw = cfg.get('ADMIN_SEED_PASSWORD');

@@ -1,23 +1,40 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
+import { DEFAULT_OPPORTUNITY_CATEGORIES } from './default-taxonomy';
 
 @Injectable()
 export class CategoriesService {
   constructor(@InjectModel('Category') private cats: Model<any>) {}
-  listActive() {
-    return this.cats.find({ isActive: true }).sort({ name: 1 }).lean();
-  }
-  create(name: string) {
-    return this.cats.create({ name });
-  }
-  async update(id: string, d: { name?: string; isActive?: boolean }) {
-    const c = await this.cats.findByIdAndUpdate(
-      id,
-      { $set: d },
-      { new: true, runValidators: true },
+  async ensureDefaults() {
+    await this.cats.bulkWrite(
+      DEFAULT_OPPORTUNITY_CATEGORIES.map((name) => ({
+        updateOne: {
+          filter: { name },
+          update: { $set: { isActive: true }, $setOnInsert: { name } },
+          upsert: true,
+        },
+      })),
+      { ordered: false },
     );
-    if (!c) throw new NotFoundException('Category not found');
-    return c;
+  }
+
+  async listActive() {
+    await this.ensureDefaults();
+    return this.cats
+      .find({ name: { $in: DEFAULT_OPPORTUNITY_CATEGORIES }, isActive: true })
+      .sort({ name: 1 })
+      .lean();
+  }
+
+  async findActive(id: string): Promise<any> {
+    await this.ensureDefaults();
+    return (await this.cats
+      .findOne({
+        _id: id,
+        name: { $in: DEFAULT_OPPORTUNITY_CATEGORIES },
+        isActive: true,
+      })
+      .lean()) as any;
   }
 }
