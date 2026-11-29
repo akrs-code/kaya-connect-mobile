@@ -3,10 +3,11 @@
  * @description Task applications submitted by campus providers.
  */
 
-import { Opportunity } from './opportunities.types';
-import { User } from './common.types';
+import { Opportunity } from "./opportunities.types";
+import { User } from "./common.types";
 
-export type ApplicationStatus = 'submitted' | 'withdrawn' | 'selected' | 'declined';
+export type ApplicationStatus =
+  "submitted" | "withdrawn" | "selected" | "declined";
 
 export interface Application {
   _id: string;
@@ -22,4 +23,3 @@ export interface Application {
   createdAt: string;
   updatedAt?: string;
 }
-

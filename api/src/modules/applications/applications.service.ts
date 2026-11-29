@@ -18,14 +18,20 @@ export class ApplicationsService {
     @InjectModel('Assignment') private assignments: Model<any>,
     @InjectModel('Conversation') private conversations: Model<any>,
     @InjectModel('Profile') private profiles: Model<any>,
+    @InjectModel('Report') private reports: Model<any>,
     private audit: AuditService,
     private notifications: NotificationsService,
   ) {}
 
   async apply(oppId: string, providerId: string, message?: string) {
-    const profile: any = await this.profiles.findOne({ user: providerId }).select('intent').lean();
+    const profile: any = await this.profiles
+      .findOne({ user: providerId })
+      .select('intent')
+      .lean();
     if (profile?.intent === 'requester')
-      throw new ForbiddenException('Poster-only accounts cannot apply for listings');
+      throw new ForbiddenException(
+        'Poster-only accounts cannot apply for listings',
+      );
     const opp = await this.opps.findById(oppId);
     if (!opp || opp.status !== 'published')
       throw new ConflictException('Listing is not open for applications');
@@ -53,15 +59,29 @@ export class ApplicationsService {
   async mine(providerId: string) {
     const applications = await this.apps
       .find({ provider: providerId })
-      .populate('opportunity', 'title status schedule')
+      .populate({
+        path: 'opportunity',
+        select:
+          'title description status schedule location compensationType compensationAmount compensationUnit opportunityType qualifications createdAt category requester',
+        populate: [
+          { path: 'category', select: 'name' },
+          { path: 'requester', select: 'fullName avatarUrl' },
+        ],
+      })
       .sort({ createdAt: -1 })
       .lean();
     const assignments = await this.assignments
-      .find({ provider: providerId, application: { $in: applications.map((app: any) => app._id) } })
+      .find({
+        provider: providerId,
+        application: { $in: applications.map((app: any) => app._id) },
+      })
       .select('application')
       .lean();
     const assignmentByApplication = new Map(
-      assignments.map((assignment: any) => [assignment.application.toString(), assignment._id.toString()]),
+      assignments.map((assignment: any) => [
+        assignment.application.toString(),
+        assignment._id.toString(),
+      ]),
     );
     return applications.map((application: any) => ({
       ...application,
@@ -87,7 +107,7 @@ export class ApplicationsService {
       throw new NotFoundException('Opportunity not found');
     return this.apps
       .find({ opportunity: oppId, status: { $in: ['submitted', 'selected'] } })
-      .populate('provider', 'fullName')
+      .populate('provider', 'fullName avatarUrl')
       .sort({ createdAt: 1 })
       .lean();
   }
@@ -101,6 +121,15 @@ export class ApplicationsService {
         const app = await this.apps.findById(appId).session(session);
         if (!app || app.status !== 'submitted')
           throw new ConflictException('Application is no longer eligible');
+        const hasOpenReport = await this.reports.exists({
+          targetType: 'opportunity',
+          targetId: app.opportunity,
+          status: { $in: ['open', 'under_review'] },
+        }).session(session);
+        if (hasOpenReport)
+          throw new ConflictException(
+            'Applicant selection is unavailable while this listing is under moderation',
+          );
         // gate: only succeeds if the listing is still published AND owned by the caller
         const opp = await this.opps.findOneAndUpdate(
           { _id: app.opportunity, requester: ownerId, status: 'published' },
@@ -166,8 +195,8 @@ export class ApplicationsService {
     } finally {
       await session.endSession();
     }
-    this.notifications.notify(
-      out.assignment.provider,
+    this.notifications.notifyParticipants(
+      [out.assignment.requester, out.assignment.provider],
       'application.selected',
       `You were selected for "${out.title}"`,
       'assignment',

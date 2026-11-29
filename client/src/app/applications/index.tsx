@@ -5,71 +5,87 @@
  * proposal review, cancellation / withdrawal actions, and opportunity links.
  */
 
-import { useRouter } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import { useFocusEffect, useRouter } from "expo-router";
+import React, { useCallback, useState } from "react";
+import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { applicationsService } from "@/api/services/applications.service";
+import { Application, Opportunity } from "@/api/types";
 import {
-  Alert,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  useColorScheme,
-  View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { applicationsService } from '@/api/services/applications.service';
-import { Application, Opportunity } from '@/api/types';
-import { AppBottomTabs, Button, Card, Icon, TopAppBar } from '@/components/ui';
-import { BorderRadius, Colors, Spacing } from '@/constants/theme';
-import { useAuth } from '@/context/auth-context';
+  AppShell,
+  Button,
+  ConfirmSheet,
+  EmptyContentCard,
+  FilterPills,
+  InlineBanner,
+  LoadingState,
+  OpportunityCard,
+  type OpportunityCardStatusTone,
+  SearchBar,
+} from "@/components/ui";
+import { BorderRadius, Spacing } from "@/constants/theme";
+import { useAuth } from "@/context/auth-context";
+import { useTheme } from "@/hooks/use-theme";
 
-type StatusFilter = 'all' | 'submitted' | 'selected' | 'withdrawn';
+type StatusFilter = "all" | "submitted" | "selected" | "withdrawn";
+
+const APPLICATION_STATUS_TONES: Record<
+  Application["status"],
+  OpportunityCardStatusTone
+> = {
+  submitted: "warning",
+  selected: "success",
+  withdrawn: "neutral",
+  declined: "danger",
+};
 
 /**
  * MyApplicationsScreen Component
- * 
+ *
  * Provides authenticated students and community providers with a comprehensive dashboard
  * to monitor their applied tasks (Screen 3.5).
  * Connects directly to `GET /applications/mine` and `POST /applications/:id/withdraw`.
  */
 export default function MyApplicationsScreen() {
   const router = useRouter();
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
+  const colors = useTheme();
   const { isAuthenticated } = useAuth();
 
   const [applications, setApplications] = useState<Application[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [selectedTab, setSelectedTab] = useState<StatusFilter>('all');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedTab, setSelectedTab] = useState<StatusFilter>("all");
+  const [searchQuery, setSearchQuery] = useState("");
   const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
-  const [error, setError] = useState('');
+  const [withdrawTargetId, setWithdrawTargetId] = useState<string | null>(null);
+  const [withdrawError, setWithdrawError] = useState("");
+  const [error, setError] = useState("");
 
-  const loadApplications = async () => {
+  const loadApplications = useCallback(async () => {
     try {
-      setError('');
+      setError("");
       const data = await applicationsService.listMine();
       if (Array.isArray(data)) {
         setApplications(data);
       }
     } catch (err: any) {
-      setError(err?.message || 'Unable to load your applications. Please try again.');
+      setError(
+        err?.message || "Unable to load your applications. Please try again.",
+      );
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, []);
 
-  useEffect(() => {
-    if (!isAuthenticated) {
-      router.replace('/auth/login');
-      return;
-    }
-    loadApplications();
-  }, [isAuthenticated]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!isAuthenticated) {
+        router.replace("/auth/login");
+        return;
+      }
+      void Promise.resolve().then(() => loadApplications());
+    }, [isAuthenticated, loadApplications, router]),
+  );
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -77,521 +93,371 @@ export default function MyApplicationsScreen() {
   };
 
   const handleWithdraw = (appId: string) => {
-    Alert.alert(
-      'Withdraw Application',
-      'Are you sure you want to withdraw your application for this opportunity?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Withdraw',
-          style: 'destructive',
-          onPress: async () => {
-            setWithdrawingId(appId);
-            try {
-              await applicationsService.withdraw(appId);
-              await loadApplications();
-            } catch (err: any) {
-              Alert.alert('Error', err.message || 'Failed to withdraw application');
-            } finally {
-              setWithdrawingId(null);
-            }
-          },
-        },
-      ]
-    );
+    setWithdrawError("");
+    setWithdrawTargetId(appId);
   };
 
-  // Compute live metrics from real application records
+  const confirmWithdraw = async () => {
+    if (!withdrawTargetId || withdrawingId) return;
+    setWithdrawingId(withdrawTargetId);
+    setWithdrawError("");
+    try {
+      await applicationsService.withdraw(withdrawTargetId);
+      setWithdrawTargetId(null);
+      await loadApplications();
+    } catch (err: any) {
+      setWithdrawError(err?.message || "Failed to withdraw application");
+    } finally {
+      setWithdrawingId(null);
+    }
+  };
+
   const activeCount = applications.filter(
-    (a) => a.status === 'submitted' || a.status === 'selected'
+    (a) => a.status === "submitted" || a.status === "selected",
+  ).length;
+  const selectedCount = applications.filter(
+    (a) => a.status === "selected",
+  ).length;
+  const submittedCount = applications.filter(
+    (a) => a.status === "submitted",
+  ).length;
+  const withdrawnCount = applications.filter(
+    (a) => a.status === "withdrawn" || a.status === "declined",
   ).length;
 
-  const selectedCount = applications.filter((a) => a.status === 'selected').length;
-  const submittedCount = applications.filter((a) => a.status === 'submitted').length;
-  const withdrawnCount = applications.filter((a) => a.status === 'withdrawn' || a.status === 'declined').length;
-
-  // Filter items by status tab and text search
   const filteredApps = applications.filter((a) => {
-    if (selectedTab === 'submitted' && a.status !== 'submitted') return false;
-    if (selectedTab === 'selected' && a.status !== 'selected') return false;
-    if (selectedTab === 'withdrawn' && a.status !== 'withdrawn' && a.status !== 'declined') return false;
+    if (selectedTab === "submitted" && a.status !== "submitted") return false;
+    if (selectedTab === "selected" && a.status !== "selected") return false;
+    if (
+      selectedTab === "withdrawn" &&
+      a.status !== "withdrawn" &&
+      a.status !== "declined"
+    ) {
+      return false;
+    }
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
-      const opp = typeof a.opportunity === 'object' ? (a.opportunity as Opportunity) : null;
-      const title = opp?.title?.toLowerCase() || '';
-      const msg = a.message?.toLowerCase() || '';
+      const opp =
+        typeof a.opportunity === "object"
+          ? (a.opportunity as Opportunity)
+          : null;
+      const title = opp?.title?.toLowerCase() ?? "";
+      const msg = a.message?.toLowerCase() ?? "";
       return title.includes(q) || msg.includes(q);
     }
     return true;
   });
 
-  return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safeArea, { backgroundColor: colors.canvas }]}>
-      {/* Top Header */}
-      <TopAppBar
-        title="My Applications"
-        showBack
-        onBack={() => router.replace('/')}
-      />
+  const tabs: { value: StatusFilter; label: string }[] = [
+    { value: "all", label: `All · ${applications.length}` },
+    { value: "submitted", label: `Submitted · ${submittedCount}` },
+    { value: "selected", label: `Selected · ${selectedCount}` },
+    { value: "withdrawn", label: `Withdrawn · ${withdrawnCount}` },
+  ];
 
+  return (
+    <AppShell
+      header={{
+        title: "My Applications",
+        showBack: true,
+        onBack: () => router.replace("/"),
+      }}
+      activeTab="applications"
+      applicationCount={activeCount}
+    >
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+        }
+      >
         {error ? (
-          <View style={[styles.errorBanner, { backgroundColor: colors.alertBg }]}>
-            <Text style={[styles.errorText, { color: colors.alertText }]}>{error}</Text>
-            <Button title="Retry" size="sm" variant="outline" onPress={loadApplications} />
-          </View>
-        ) : null}
-        {/* Quick Metrics Bar (Authentic Live Metrics) */}
-        <View style={styles.metricsBar}>
-          <Card style={styles.metricCard}>
-            <Text numberOfLines={1} style={[styles.metricValue, { color: colors.secondary }]}> 
-              {activeCount}
-            </Text>
-            <Text style={[styles.metricLabel, { color: colors.onSurfaceVariant }]}>
-              Active Apps
-            </Text>
-          </Card>
-
-          <Card style={styles.metricCard}>
-            <Text numberOfLines={1} style={[styles.metricValue, { color: colors.onSurface }]}> 
-              {selectedCount}
-            </Text>
-            <Text style={[styles.metricLabel, { color: colors.onSurfaceVariant }]}>
-              Selected
-            </Text>
-          </Card>
-        </View>
-
-        {/* Search & Filter Bar */}
-        <View style={[styles.searchBox, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border }]}>
-          <Icon name="search" size={16} color={colors.outline} />
-          <TextInput
-            style={[styles.searchInput, { color: colors.onSurface }]}
-            placeholder="Search applied tasks..."
-            placeholderTextColor={colors.outline}
-            value={searchQuery}
-            onChangeText={setSearchQuery}
+          <InlineBanner
+            tone="error"
+            message={error}
+            actionLabel="Retry"
+            onAction={loadApplications}
+            style={styles.errorBanner}
           />
-          {searchQuery ? (
-            <TouchableOpacity onPress={() => setSearchQuery('')}>
-              <Icon name="close" size={16} color={colors.outline} />
-            </TouchableOpacity>
-          ) : null}
+        ) : null}
+
+        <View style={styles.heroRow}>
+          <View style={styles.heroCopy}>
+            <Text style={[styles.heroTitle, { color: colors.onSurface }]}>
+              My applications
+            </Text>
+            <Text
+              style={[styles.heroSubtitle, { color: colors.onSurfaceVariant }]}
+            >
+              Track and manage your submissions.
+            </Text>
+          </View>
         </View>
 
-        {/* Horizontal Segmented Status Tabs */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.tabsRow}>
-          <TouchableOpacity
-            onPress={() => setSelectedTab('all')}
-            style={[
-              styles.tabBtn,
-              selectedTab === 'all'
-                ? { backgroundColor: colors.primaryContainer }
-                : { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
-            ]}>
-            <Text
-              style={[
-                styles.tabBtnText,
-                { color: selectedTab === 'all' ? colors.onPrimary : colors.onSurface },
-              ]}>
-              All ({applications.length})
-            </Text>
-          </TouchableOpacity>
+        <SearchBar
+          accessibilityLabel="Search applications"
+          clearAccessibilityLabel="Clear application search"
+          containerStyle={styles.searchBox}
+          placeholder="Search applied tasks..."
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+        />
 
-          <TouchableOpacity
-            onPress={() => setSelectedTab('submitted')}
-            style={[
-              styles.tabBtn,
-              selectedTab === 'submitted'
-                ? { backgroundColor: colors.primaryContainer }
-                : { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
-            ]}>
-            <Text
-              style={[
-                styles.tabBtnText,
-                { color: selectedTab === 'submitted' ? colors.onPrimary : colors.onSurface },
-              ]}>
-              Submitted ({submittedCount})
-            </Text>
-          </TouchableOpacity>
+        <View style={styles.tabsWrap}>
+          <FilterPills
+            accessibilityLabel="Application status"
+            pills={tabs}
+            value={selectedTab}
+            onChange={setSelectedTab}
+            scrollable
+          />
+        </View>
 
-          <TouchableOpacity
-            onPress={() => setSelectedTab('selected')}
-            style={[
-              styles.tabBtn,
-              selectedTab === 'selected'
-                ? { backgroundColor: colors.primaryContainer }
-                : { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
-            ]}>
-            <Text
-              style={[
-                styles.tabBtnText,
-                { color: selectedTab === 'selected' ? colors.onPrimary : colors.onSurface },
-              ]}>
-              Selected ({selectedCount})
-            </Text>
-          </TouchableOpacity>
+        {loading && applications.length === 0 ? (
+          <LoadingState label="Loading applications…" />
+        ) : filteredApps.length > 0 ? (
+          <View style={styles.feedList}>
+            {filteredApps.map((app) => {
+              const opp =
+                typeof app.opportunity === "object"
+                  ? (app.opportunity as Opportunity)
+                  : null;
+              const oppId =
+                opp?._id ||
+                (typeof app.opportunity === "string" ? app.opportunity : "");
+              const title = opp?.title || "Campus Opportunity";
+              const isSelected = app.status === "selected";
+              const isSubmitted = app.status === "submitted";
 
-          <TouchableOpacity
-            onPress={() => setSelectedTab('withdrawn')}
-            style={[
-              styles.tabBtn,
-              selectedTab === 'withdrawn'
-                ? { backgroundColor: colors.primaryContainer }
-                : { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 },
-            ]}>
-            <Text
-              style={[
-                styles.tabBtnText,
-                { color: selectedTab === 'withdrawn' ? colors.onPrimary : colors.onSurface },
-              ]}>
-              Withdrawn ({withdrawnCount})
-            </Text>
-          </TouchableOpacity>
-        </ScrollView>
+              const statusLabel = isSelected
+                ? "Selected"
+                : isSubmitted
+                  ? "Submitted"
+                  : app.status.charAt(0).toUpperCase() + app.status.slice(1);
 
-        {/* Applications Feed List */}
-        {filteredApps.length > 0 ? (
-          filteredApps.map((app) => {
-            const opp = typeof app.opportunity === 'object' ? (app.opportunity as Opportunity) : null;
-            const oppId = opp?._id || (typeof app.opportunity === 'string' ? app.opportunity : '');
-            const title = opp?.title || 'Campus Opportunity';
-            const isVolunteer = opp?.opportunityType === 'volunteer' || opp?.compensationType === 'unpaid';
-            const compAmount = opp?.compensationAmount ?? opp?.compensation?.amount ?? 0;
-            const isSelected = app.status === 'selected';
-            const isSubmitted = app.status === 'submitted';
-            const isWithdrawn = app.status === 'withdrawn' || app.status === 'declined';
+              const listing =
+                opp ??
+                ({
+                  _id: oppId || app._id,
+                  title,
+                  description: "Listing details are no longer available.",
+                  opportunityType: "freelance",
+                  compensationType: "paid",
+                  location: "On campus",
+                  schedule: "Flexible",
+                  createdAt: app.createdAt,
+                } as Opportunity);
 
-            return (
-              <Card
-                key={app._id}
-                style={[
-                  styles.appCard,
-                  isSelected && { borderColor: colors.secondary, borderWidth: 1.5 },
-                ]}>
-                {/* Status Row */}
-                <View style={styles.cardStatusRow}>
-                  {isSelected ? (
-                    <View style={[styles.statusTag, { backgroundColor: colors.volunteerBg }]}>
-                      <Icon name="check_circle" size={13} color={colors.secondary} filled />
-                      <Text style={[styles.statusTagText, { color: colors.secondary }]}>
-                        SELECTED — Awaiting Agreement
+              return (
+                <OpportunityCard
+                  key={app._id}
+                  opportunity={listing}
+                  statusLabel={statusLabel}
+                  statusTone={APPLICATION_STATUS_TONES[app.status]}
+                  onPress={() => {
+                    if (oppId) router.push(`/opportunities/${oppId}`);
+                  }}
+                  trailing={
+                    <View style={styles.trailingCol}>
+                      {app.message ? (
+                        <View
+                          style={[
+                            styles.proposalInset,
+                            {
+                              backgroundColor: colors.surfaceSecondary,
+                              borderColor: colors.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.proposalLabel,
+                              { color: colors.outline },
+                            ]}
+                          >
+                            Your pitch
+                          </Text>
+                          <Text
+                            style={[
+                              styles.proposalText,
+                              { color: colors.onSurface },
+                            ]}
+                            numberOfLines={2}
+                          >
+                            {app.message}
+                          </Text>
+                        </View>
+                      ) : null}
+
+                      <Text
+                        style={[
+                          styles.nextStepText,
+                          { color: colors.onSurfaceVariant },
+                        ]}
+                      >
+                        {isSelected
+                          ? app.assignmentId
+                            ? "You were selected. Open the task to review the agreement."
+                            : "You were selected. Your task details are being prepared."
+                          : isSubmitted
+                            ? "The requester is reviewing your application."
+                            : "This application is closed."}
                       </Text>
+
+                      <View style={styles.cardActionsRow}>
+                        {isSelected && app.assignmentId ? (
+                          <Button
+                            title="Open Task"
+                            rightIcon="arrow_forward"
+                            size="sm"
+                            onPress={() =>
+                              router.push(
+                                `/assignments/${app.assignmentId}` as any,
+                              )
+                            }
+                            style={styles.cardActionBtn}
+                          />
+                        ) : null}
+
+                        {oppId ? (
+                          <Button
+                            title="View Listing"
+                            variant="outline"
+                            size="sm"
+                            onPress={() =>
+                              router.push(`/opportunities/${oppId}`)
+                            }
+                            style={styles.cardActionBtn}
+                          />
+                        ) : null}
+
+                        {isSubmitted ? (
+                          <Button
+                            title="Withdraw"
+                            variant="danger"
+                            size="sm"
+                            loading={withdrawingId === app._id}
+                            onPress={() => handleWithdraw(app._id)}
+                            style={styles.cardActionBtn}
+                          />
+                        ) : null}
+                      </View>
                     </View>
-                  ) : isSubmitted ? (
-                    <View style={[styles.statusTag, { backgroundColor: colors.paidBg }]}>
-                      <Icon name="schedule" size={13} color={colors.primary} />
-                      <Text style={[styles.statusTagText, { color: colors.primary }]}>
-                        SUBMITTED — Under Review
-                      </Text>
-                    </View>
-                  ) : (
-                    <View style={[styles.statusTag, { backgroundColor: colors.surfaceSecondary }]}>
-                      <Icon name="lock" size={13} color={colors.outline} />
-                      <Text style={[styles.statusTagText, { color: colors.onSurfaceVariant }]}>
-                        WITHDRAWN / CLOSED
-                      </Text>
-                    </View>
-                  )}
-
-                  <Text style={[styles.dateText, { color: colors.outline }]}>
-                    {new Date(app.createdAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}
-                  </Text>
-                </View>
-
-                {/* Title */}
-                <Text style={[styles.appTitle, { color: colors.onSurface }]}>{title}</Text>
-
-                {/* Details Box */}
-                <View style={[styles.detailsBox, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border }]}>
-                  <View style={styles.detailRow}>
-                    <Text style={[styles.detailLabel, { color: colors.onSurfaceVariant }]}>Compensation</Text>
-                    <Text style={[styles.detailValue, { color: colors.primaryContainer }]}>
-                      {isVolunteer ? 'Volunteer Mutual Aid' : `₱${compAmount}.00 PHP`}
-                    </Text>
-                  </View>
-                  {app.message && (
-                  <View style={[styles.proposalInset, { borderTopColor: colors.border }]}>
-                      <Text style={[styles.proposalLabel, { color: colors.outline }]}>Your Pitch Note:</Text>
-                      <Text style={[styles.proposalText, { color: colors.onSurface }]} numberOfLines={2}>
-                        "{app.message}"
-                      </Text>
-                    </View>
-                  )}
-                </View>
-
-                {/* Card Actions */}
-                <View style={styles.cardActionsRow}>
-                  {isSelected && app.assignmentId && (
-                    <Button
-                      title="Open Task"
-                      size="sm"
-                      leftIcon="assignment"
-                      onPress={() => router.push(`/assignments/${app.assignmentId}` as any)}
-                      style={{ flex: 1 }}
-                    />
-                  )}
-                  {oppId ? <Button
-                    title="View Listing"
-                    variant="outline"
-                    size="sm"
-                    leftIcon="visibility"
-                    onPress={() => router.push(`/opportunities/${oppId}`)}
-                    style={{ flex: 1 }}
-                  /> : null}
-
-                  {isSubmitted && (
-                    <Button
-                      title="Withdraw"
-                      variant="outline"
-                      size="sm"
-                      loading={withdrawingId === app._id}
-                      onPress={() => handleWithdraw(app._id)}
-                      style={{ borderColor: colors.alertBg, flex: 0.8 }}
-                    />
-                  )}
-                </View>
-              </Card>
-            );
-          })
+                  }
+                />
+              );
+            })}
+          </View>
         ) : !loading ? (
-          <Card style={styles.emptyCard}>
-            <Icon name="assignment" size={36} color={colors.outline} />
-            <Text style={[styles.emptyTitle, { color: colors.onSurface }]}>
-              No applications found
-            </Text>
-            <Text style={[styles.emptyDesc, { color: colors.onSurfaceVariant }]}>
-              {selectedTab === 'all'
+          <EmptyContentCard
+            icon="assignment"
+            title="No applications found"
+            description={
+              selectedTab === "all"
                 ? "Browse listings to apply."
-                : `You currently have no applications with status "${selectedTab}".`}
-            </Text>
-            <Button
-              title="Explore Gigs"
-              size="sm"
-              onPress={() => router.replace('/')}
-              style={{ marginTop: Spacing.sm }}
-            />
-          </Card>
+                : `You have no applications with status "${selectedTab}".`
+            }
+            action="Explore Gigs"
+            onAction={() => router.replace("/")}
+          />
         ) : null}
       </ScrollView>
 
-      <AppBottomTabs active="applications" applicationCount={activeCount} />
-    </SafeAreaView>
+      <ConfirmSheet
+        visible={Boolean(withdrawTargetId)}
+        title="Withdraw application?"
+        message="Are you sure you want to withdraw your application for this opportunity?"
+        confirmLabel="Withdraw"
+        tone="danger"
+        loading={Boolean(withdrawingId)}
+        error={withdrawError}
+        onConfirm={confirmWithdraw}
+        onClose={() => {
+          if (!withdrawingId) {
+            setWithdrawTargetId(null);
+            setWithdrawError("");
+          }
+        }}
+      />
+    </AppShell>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-  },
   scrollContent: {
+    paddingBottom: Spacing.xl,
     paddingHorizontal: Spacing.gutter,
-    paddingTop: Spacing.sm,
-    paddingBottom: 85,
-    maxWidth: 480,
-    width: '100%',
-    alignSelf: 'center',
+    paddingTop: Spacing.lg,
   },
-  metricsBar: {
-    flexDirection: 'row',
+  errorBanner: {
+    marginBottom: Spacing.md,
+  },
+  heroRow: {
+    alignItems: "center",
+    flexDirection: "row",
     gap: Spacing.xs,
-    marginBottom: Spacing.sm,
+    justifyContent: "space-between",
+    marginBottom: Spacing.md,
   },
-  errorBanner: { alignItems: 'center', borderRadius: BorderRadius.md, gap: Spacing.sm, marginBottom: Spacing.sm, padding: Spacing.sm },
-  errorText: { fontSize: 12, textAlign: 'center' },
-  metricCard: {
+  heroCopy: {
     flex: 1,
-    alignItems: 'center',
-    paddingVertical: Spacing.sm,
-    paddingHorizontal: 4,
+    minWidth: 0,
   },
-  metricValue: {
-    fontSize: 16,
-    fontWeight: '800',
-    flexShrink: 1,
+  heroTitle: {
+    fontSize: 28,
+    fontWeight: "700",
+    letterSpacing: -0.6,
   },
-  metricLabel: {
-    fontSize: 10,
-    marginTop: 2,
-    fontWeight: '500',
+  heroSubtitle: {
+    fontSize: 14,
+    marginTop: 4,
   },
   searchBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.sm,
-    height: 38,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    gap: Spacing.xs,
     marginBottom: Spacing.sm,
   },
-  searchInput: {
-    flex: 1,
-    fontSize: 12,
-    padding: 0,
-  },
-  tabsRow: {
-    gap: Spacing.xs,
+  tabsWrap: {
     marginBottom: Spacing.md,
   },
-  tabBtn: {
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 6,
-    borderRadius: BorderRadius.full,
+  feedList: {
+    gap: Spacing.md,
   },
-  tabBtnText: {
-    fontSize: 12,
-    fontWeight: '600',
+  trailingCol: {
+    gap: Spacing.sm,
+    width: "100%",
   },
-  appCard: {
-    marginBottom: Spacing.md,
-  },
-  cardStatusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: Spacing.xs,
-  },
-  statusTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: BorderRadius.full,
-  },
-  statusTagText: {
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  dateText: {
-    fontSize: 11,
-  },
-  appTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    marginBottom: Spacing.xs,
-  },
-  detailsBox: {
-    padding: Spacing.sm,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    marginBottom: Spacing.sm,
-    gap: 4,
-  },
-  detailRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  detailLabel: {
-    fontSize: 11,
-  },
-  detailValue: {
-    fontSize: 12,
-    fontWeight: '700',
+  nextStepText: {
+    fontSize: 13,
+    lineHeight: 19,
   },
   proposalInset: {
-    borderTopWidth: 1,
-    paddingTop: 4,
-    marginTop: 2,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    gap: 4,
+    padding: Spacing.sm,
   },
   proposalLabel: {
     fontSize: 10,
-    fontWeight: '600',
+    fontWeight: "700",
+    letterSpacing: 0.4,
     marginBottom: 2,
+    textTransform: "uppercase",
   },
   proposalText: {
-    fontSize: 11,
-    fontStyle: 'italic',
+    fontSize: 13,
+    fontStyle: "italic",
+    lineHeight: 19,
   },
   cardActionsRow: {
-    flexDirection: 'row',
+    alignItems: "center",
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: Spacing.xs,
+    marginTop: 2,
   },
-  emptyCard: {
-    alignItems: 'center',
-    paddingVertical: Spacing.xl,
-    gap: Spacing.xs,
-  },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  emptyDesc: {
-    fontSize: 12,
-    textAlign: 'center',
-    paddingHorizontal: Spacing.lg,
-  },
-  // Sticky Bottom Navigation Bar
-  bottomNavBar: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    borderTopWidth: 1,
-    elevation: 8,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-  },
-  bottomNavContent: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    alignItems: 'center',
-    maxWidth: 480,
-    width: '100%',
-    alignSelf: 'center',
-    paddingVertical: 4,
-  },
-  navItem: {
-    alignItems: 'center',
+  cardActionBtn: {
     flex: 1,
-    paddingVertical: 2,
-  },
-  navIconContainer: {
-    position: 'relative',
-  },
-  badgeBubble: {
-    position: 'absolute',
-    top: -3,
-    right: -8,
-    paddingHorizontal: 4,
-    height: 14,
-    borderRadius: BorderRadius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  badgeText: {
-    fontSize: 9,
-    fontWeight: '700',
-  },
-  navLabel: {
-    fontSize: 10,
-    fontWeight: '500',
-    marginTop: 2,
-  },
-  navLabelActive: {
-    fontSize: 10,
-    fontWeight: '700',
-    marginTop: 2,
-  },
-  activeIndicator: {
-    width: 14,
-    height: 2,
-    borderRadius: BorderRadius.full,
-    marginTop: 2,
-  },
-  inactiveIndicator: {
-    width: 14,
-    height: 2,
-    marginTop: 2,
+    minWidth: 112,
   },
 });

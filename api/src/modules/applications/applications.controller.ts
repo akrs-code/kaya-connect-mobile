@@ -42,7 +42,7 @@ export class ApplicationsController {
   ) {
     return this.svc.withdraw(id, uid);
   }
-  
+
   @Post('applications/:id/select')
   select(
     @Param('id', ObjectIdPipe) id: string,

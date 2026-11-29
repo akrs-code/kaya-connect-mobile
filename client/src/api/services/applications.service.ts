@@ -3,8 +3,8 @@
  * @description API service for submitting task applications, managing applicant selections, and tracking statuses.
  */
 
-import { client } from '../core/client';
-import { Application } from '../types';
+import { client } from "../core/client";
+import { Application } from "../types";
 
 export const applicationsService = {
   /**
@@ -13,16 +13,19 @@ export const applicationsService = {
    * @param message Optional pitch message (max 500 characters)
    */
   async apply(opportunityId: string, message?: string): Promise<Application> {
-    return client.post<Application>(`/opportunities/${opportunityId}/applications`, {
-      message,
-    });
+    return client.post<Application>(
+      `/opportunities/${opportunityId}/applications`,
+      {
+        message,
+      },
+    );
   },
 
   /**
    * Retrieves all applications submitted by the current user.
    */
   async listMine(): Promise<Application[]> {
-    return client.get<Application[]>('/applications/mine');
+    return client.get<Application[]>("/applications/mine");
   },
 
   /**
@@ -30,7 +33,9 @@ export const applicationsService = {
    * @param opportunityId Opportunity ID
    */
   async listForOpportunity(opportunityId: string): Promise<Application[]> {
-    return client.get<Application[]>(`/opportunities/${opportunityId}/applications`);
+    return client.get<Application[]>(
+      `/opportunities/${opportunityId}/applications`,
+    );
   },
 
   /**
@@ -46,7 +51,8 @@ export const applicationsService = {
    * @param applicationId Application ID
    */
   async select(applicationId: string): Promise<{ assignmentId: string }> {
-    return client.post<{ assignmentId: string }>(`/applications/${applicationId}/select`);
+    return client.post<{ assignmentId: string }>(
+      `/applications/${applicationId}/select`,
+    );
   },
 };
-
