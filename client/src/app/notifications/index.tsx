@@ -7,42 +7,44 @@
  * No backend mark-all-read endpoint exists, so we iterate client-side.
  */
 
-import { useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useState } from 'react';
+import { useRouter } from "expo-router";
+import React, { useCallback, useEffect, useState } from "react";
+import { FlatList, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { notificationsService } from "@/api/services/notifications.service";
+import { Notification } from "@/api/types";
 import {
-  ActivityIndicator,
-  FlatList,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  useColorScheme,
-  View,
-} from 'react-native';
-import { notificationsService } from '@/api/services/notifications.service';
-import { Notification } from '@/api/types';
-import { Icon } from '@/components/ui/icon';
-import { AppShell, TopAppBar } from '@/components/ui';
-import { BorderRadius, Colors, Spacing, ThemeColors } from '@/constants/theme';
+  AppShell,
+  EmptyContentCard,
+  EmptyState,
+  Icon,
+  LoadingState,
+} from "@/components/ui";
+import {
+  BorderRadius,
+  Spacing,
+  ThemeColors,
+  TouchTarget,
+} from "@/constants/theme";
+import { useAuth } from "@/context/auth-context";
+import { useTheme } from "@/hooks/use-theme";
 
-/** Human-readable label derived from the backend notification type string */
 function typeLabel(type: string): string {
   const map: Record<string, string> = {
-    'application.new': 'New Application',
-    'payment.declared': 'Payment Declared',
-    'payment.confirmed': 'Payment Confirmed',
-    'review.new': 'New Review',
-    'message.new': 'New Message',
+    "application.new": "New Application",
+    "payment.declared": "Payment Declared",
+    "payment.confirmed": "Payment Confirmed",
+    "review.new": "New Review",
+    "message.new": "New Message",
   };
   return map[type] ?? type;
 }
 
-/** Returns the icon glyph for a given notification type */
 function typeIcon(type: string): string {
-  if (type.startsWith('payment')) return 'payments';
-  if (type.startsWith('review')) return 'star';
-  if (type.startsWith('message')) return 'chat';
-  if (type.startsWith('application')) return 'assignment';
-  return 'notifications';
+  if (type.startsWith("payment")) return "payments";
+  if (type.startsWith("review")) return "star";
+  if (type.startsWith("message")) return "chat";
+  if (type.startsWith("application")) return "assignment";
+  return "notifications";
 }
 
 interface RowProps {
@@ -56,10 +58,7 @@ function NotificationRow({ item, colors, onPress }: RowProps) {
   const content = (
     <>
       <View
-        style={[
-          styles.iconWrap,
-          { backgroundColor: colors.surfaceSecondary },
-        ]}
+        style={[styles.iconWrap, { backgroundColor: colors.surfaceSecondary }]}
       >
         <Icon name={typeIcon(item.type)} size={20} color={colors.primary} />
       </View>
@@ -68,9 +67,9 @@ function NotificationRow({ item, colors, onPress }: RowProps) {
           <Text style={[styles.rowLabel, { color: colors.onSurface }]}>
             {typeLabel(item.type)}
           </Text>
-          {unread && (
+          {unread ? (
             <View style={[styles.dot, { backgroundColor: colors.primary }]} />
-          )}
+          ) : null}
         </View>
         <Text
           style={[styles.rowMessage, { color: colors.onSurfaceVariant }]}
@@ -96,9 +95,11 @@ function NotificationRow({ item, colors, onPress }: RowProps) {
 
   return (
     <TouchableOpacity
+      accessibilityRole="button"
       style={style}
       onPress={() => onPress(item)}
-      activeOpacity={0.7}>
+      activeOpacity={0.7}
+    >
       {content}
     </TouchableOpacity>
   );
@@ -107,18 +108,26 @@ function NotificationRow({ item, colors, onPress }: RowProps) {
 function notificationRoute(notification: Notification): string | null {
   if (!notification.refId) return null;
   switch (notification.refType) {
-    case 'conversation': return `/messages/${notification.refId}`;
-    case 'assignment': return `/assignments/${notification.refId}`;
-    case 'opportunity': return `/opportunities/${notification.refId}`;
-    case 'application': return '/applications';
-    default: return null;
+    case "conversation":
+      return `/messages/${notification.refId}`;
+    case "assignment":
+      return `/assignments/${notification.refId}`;
+    case "opportunity":
+      return `/opportunities/${notification.refId}`;
+    case "application":
+      return "/applications";
+    default:
+      return null;
   }
 }
 
+/**
+ * In-app notifications and activity feed with unread state and deep-linking.
+ */
 export default function NotificationsScreen() {
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
+  const colors = useTheme();
   const router = useRouter();
+  const { user } = useAuth();
 
   const [items, setItems] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
@@ -132,20 +141,16 @@ export default function NotificationsScreen() {
       const data = await notificationsService.list();
       setItems(data);
     } catch (e: any) {
-      setError(e?.message ?? 'Failed to load notifications');
+      setError(e?.message ?? "Failed to load notifications");
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    load();
+    void Promise.resolve().then(load);
   }, [load]);
 
-  /**
-   * Marks each unread notification read sequentially.
-   * Errors on individual items are swallowed — a failed mark-read must not block the user.
-   */
   const handleMarkAllRead = useCallback(async () => {
     if (markingAll) return;
     setMarkingAll(true);
@@ -161,37 +166,51 @@ export default function NotificationsScreen() {
     setMarkingAll(false);
   }, [items, markingAll]);
 
-  /** Marks a single notification read on tap and navigates to the referenced resource */
   const handlePress = useCallback(
     async (n: Notification) => {
       if (!n.read) {
         try {
           await notificationsService.markRead(n._id);
           setItems((prev) =>
-            prev.map((x) => (x._id === n._id ? { ...x, read: true } : x))
+            prev.map((x) => (x._id === n._id ? { ...x, read: true } : x)),
           );
         } catch {
           // non-blocking
         }
       }
-      const route = notificationRoute(n);
+      const route =
+        user?.role === "admin"
+          ? n.refType === "report" && n.refId
+            ? `/admin/reports/${n.refId}`
+            : null
+          : notificationRoute(n);
       if (route) router.push(route as any);
     },
-    [router]
+    [router, user?.role],
   );
 
   const unreadCount = items.filter((n) => !n.read).length;
 
   return (
-    <AppShell>
-      <TopAppBar
-        title="Notifications"
-        showBack
-        onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))}
-        showHelp={false}
-        rightAction={
+    <AppShell
+      bottomEdge
+      header={{
+        title: "Notifications",
+        showBack: true,
+        showNotifications: false,
+        onBack: () =>
+          router.canGoBack()
+            ? router.back()
+            : router.replace(user?.role === "admin" ? "/admin" : "/"),
+        rightAction:
           unreadCount > 0 ? (
-            <TouchableOpacity onPress={handleMarkAllRead} disabled={markingAll}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Mark all notifications as read"
+              onPress={handleMarkAllRead}
+              disabled={markingAll}
+              style={styles.markAllBtn}
+            >
               <Text
                 style={[
                   styles.markAll,
@@ -201,40 +220,58 @@ export default function NotificationsScreen() {
                 Mark all read
               </Text>
             </TouchableOpacity>
-          ) : null
-        }
-      />
-
-      {loading && (
-        <View style={styles.center}>
-          <ActivityIndicator color={colors.primary} />
+          ) : null,
+      }}
+    >
+      {loading ? (
+        <LoadingState label="Loading notifications…" mode="screen" />
+      ) : error ? (
+        <View style={styles.stateWrap}>
+          <EmptyState
+            icon="error"
+            title="Unable to load notifications"
+            description={error}
+            action="Retry"
+            onAction={load}
+          />
         </View>
-      )}
-
-      {!loading && error && (
-        <View style={styles.center}>
-          <Text style={[styles.errorText, { color: colors.error }]}>{error}</Text>
-          <TouchableOpacity onPress={load} style={styles.retryBtn}>
-            <Text style={[styles.retryText, { color: colors.primary }]}>Retry</Text>
-          </TouchableOpacity>
+      ) : items.length === 0 ? (
+        <View style={styles.stateWrap}>
+          <EmptyContentCard
+            icon="notifications"
+            title="No notifications yet"
+            description="Updates about messages, applications and tasks will appear here."
+          />
         </View>
-      )}
-
-      {!loading && !error && items.length === 0 && (
-        <View style={styles.center}>
-          <Text style={[styles.emptyText, { color: colors.onSurfaceVariant }]}>
-            You have no notifications yet.
-          </Text>
-        </View>
-      )}
-
-      {!loading && !error && items.length > 0 && (
+      ) : (
         <FlatList
           data={items}
           keyExtractor={(n) => n._id}
           renderItem={({ item }) => (
-            <NotificationRow item={item} colors={colors} onPress={notificationRoute(item) ? handlePress : undefined} />
+            <NotificationRow
+              item={item}
+              colors={colors}
+              onPress={handlePress}
+            />
           )}
+          ListHeaderComponent={
+            <View
+              style={[
+                styles.summary,
+                {
+                  backgroundColor: colors.surfaceSecondary,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Icon name="notifications" size={18} color={colors.primary} />
+              <Text style={[styles.summaryText, { color: colors.onSurface }]}>
+                {unreadCount
+                  ? `${unreadCount} unread notification${unreadCount === 1 ? "" : "s"}`
+                  : "You are all caught up"}
+              </Text>
+            </View>
+          }
           contentContainerStyle={styles.list}
         />
       )}
@@ -243,34 +280,52 @@ export default function NotificationsScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.xl },
-  list: { padding: Spacing.lg },
+  stateWrap: {
+    padding: Spacing.gutter,
+  },
+  list: { padding: Spacing.gutter },
+  summary: {
+    alignItems: "center",
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: Spacing.sm,
+    marginBottom: Spacing.md,
+    padding: Spacing.md,
+  },
+  summaryText: { fontSize: 13, fontWeight: "600" },
   row: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    padding: Spacing.lg,
-    marginBottom: Spacing.sm,
+    alignItems: "flex-start",
     borderRadius: BorderRadius.lg,
     borderWidth: 1,
+    flexDirection: "row",
     gap: Spacing.md,
+    marginBottom: Spacing.sm,
+    padding: Spacing.lg,
   },
   iconWrap: {
-    width: 40,
-    height: 40,
+    alignItems: "center",
     borderRadius: BorderRadius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
+    height: 40,
+    justifyContent: "center",
+    width: 40,
   },
-  rowContent: { flex: 1, gap: 2 },
-  rowHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  rowLabel: { fontSize: 14, fontWeight: '600' },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  rowMessage: { fontSize: 13, lineHeight: 18 },
+  rowContent: { flex: 1, gap: 2, minWidth: 0 },
+  rowHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+  rowLabel: { fontSize: 14, fontWeight: "600" },
+  dot: { borderRadius: 4, height: 8, width: 8 },
+  rowMessage: { fontSize: 13, lineHeight: 19 },
   rowTime: { fontSize: 11, marginTop: 2 },
-  markAll: { fontSize: 13, fontWeight: '600' },
-  errorText: { fontSize: 14, textAlign: 'center', marginBottom: Spacing.sm },
-  retryBtn: { paddingVertical: Spacing.sm, paddingHorizontal: Spacing.lg },
-  retryText: { fontSize: 14, fontWeight: '600' },
-  emptyText: { fontSize: 14, textAlign: 'center' },
+  markAllBtn: {
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: TouchTarget.minSize,
+    minWidth: TouchTarget.minSize,
+    paddingHorizontal: Spacing.xs,
+  },
+  markAll: { fontSize: 13, fontWeight: "600" },
 });

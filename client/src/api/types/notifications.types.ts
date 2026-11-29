@@ -9,8 +9,8 @@ export interface Notification {
   type: string;
   message: string;
   read: boolean;
-  refType?: 'assignment' | 'application' | 'conversation' | 'opportunity';
+  refType?:
+    "assignment" | "application" | "conversation" | "opportunity" | "report";
   refId?: string;
   createdAt: string;
 }
-

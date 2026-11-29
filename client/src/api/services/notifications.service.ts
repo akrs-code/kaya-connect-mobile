@@ -7,13 +7,13 @@
  * markRead for each unread notification when the user taps "Mark all read".
  */
 
-import { client } from '../core/client';
-import { Notification } from '../types';
+import { client } from "../core/client";
+import { Notification } from "../types";
 
 export const notificationsService = {
   /** GET /notifications — the backend caps the result at 50, sorted newest first. */
   async list(): Promise<Notification[]> {
-    return client.get<Notification[]>('/notifications');
+    return client.get<Notification[]>("/notifications");
   },
 
   /**

@@ -12,7 +12,7 @@ export class NotificationsController {
   @Get() list(@CurrentUser('id') uid: string) {
     return this.svc.listMine(uid);
   }
-  
+
   @Patch(':id/read') read(
     @Param('id', ObjectIdPipe) id: string,
     @CurrentUser('id') uid: string,
