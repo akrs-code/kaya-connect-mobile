@@ -6,14 +6,17 @@
 export interface ConversationParticipant {
   _id: string;
   fullName: string;
+  avatarUrl?: string;
 }
 
 export interface Conversation {
   _id: string;
   participants: ConversationParticipant[];
-  application: string;
+  application?: string;
   assignment?: string;
   lastMessageAt?: string;
+  lastMessageText?: string;
+  unreadCount?: number;
   updatedAt: string;
   createdAt: string;
 }
@@ -28,7 +31,6 @@ export interface Message {
   sender: string;
   text: string;
   media: MessageMedia[];
-  moderationStatus: 'visible' | 'hidden';
+  moderationStatus: "visible" | "hidden";
   createdAt: string;
 }
-

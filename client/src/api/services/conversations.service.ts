@@ -8,16 +8,22 @@
  * ImageUpload() interceptor on POST /conversations/:id/messages.
  */
 
-import { client } from '../core/client';
-import { Conversation, Message } from '../types';
+import { client, uploadNativeFile } from "../core/client";
+import { Conversation, Message } from "../types";
 
 export const conversationsService = {
+  async startDirect(userId: string): Promise<Conversation> {
+    return client.post<Conversation>(`/conversations/direct/${userId}`);
+  },
+  async markRead(id: string): Promise<void> {
+    await client.post(`/conversations/${id}/read`);
+  },
   /**
    * GET /conversations — lists all conversations the current user participates in,
    * sorted by lastMessageAt descending. Participants are populated with fullName.
    */
   async list(): Promise<Conversation[]> {
-    return client.get<Conversation[]>('/conversations');
+    return client.get<Conversation[]>("/conversations");
   },
 
   /**
@@ -27,9 +33,13 @@ export const conversationsService = {
    * @param before Optional message _id cursor for pagination
    * @param limit Number of messages to return (default 30)
    */
-  async getMessages(id: string, before?: string, limit = 30): Promise<Message[]> {
+  async getMessages(
+    id: string,
+    before?: string,
+    limit = 30,
+  ): Promise<Message[]> {
     const params = new URLSearchParams({ limit: String(limit) });
-    if (before) params.set('before', before);
+    if (before) params.set("before", before);
     return client.get<Message[]>(`/conversations/${id}/messages?${params}`);
   },
 
@@ -43,5 +53,19 @@ export const conversationsService = {
   async sendText(id: string, text: string): Promise<Message> {
     return client.post<Message>(`/conversations/${id}/messages`, { text });
   },
-};
 
+  async sendImage(
+    id: string,
+    image: { uri: string; mimeType: string; fileName?: string; file?: Blob },
+    text?: string,
+  ): Promise<Message> {
+    return uploadNativeFile<Message>(`/conversations/${id}/messages`, {
+      uri: image.uri,
+      mimeType: image.mimeType,
+      fieldName: "image",
+      ...(image.fileName ? { fileName: image.fileName } : {}),
+      ...(image.file ? { file: image.file } : {}),
+      parameters: text?.trim() ? { text: text.trim() } : undefined,
+    });
+  },
+};

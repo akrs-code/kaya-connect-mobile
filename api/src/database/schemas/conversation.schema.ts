@@ -7,9 +7,10 @@ export const ConversationSchema = new Schema(
     application: {
       type: Schema.Types.ObjectId,
       ref: 'Application',
-      required: true,
       unique: true,
+      sparse: true,
     },
+    directKey: { type: String, unique: true, sparse: true },
     assignment: { type: Schema.Types.ObjectId, ref: 'Assignment' },
     lastMessageAt: Date,
   },

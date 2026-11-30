@@ -5,94 +5,191 @@
  * Why: Renders a paginated message thread for a conversation (GET /conversations/:id/messages)
  * and allows the user to send text messages (POST /conversations/:id/messages).
  * Cursor-based pagination via `before` message _id is used for infinite scroll upward.
- * Image upload is not implemented — the backend accepts multipart but React Native
- * platform-specific FormData handling is deferred.
  */
 
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocalSearchParams, useRouter } from "expo-router";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
-  KeyboardAvoidingView,
-  Platform,
+  Image,
+  Pressable,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
-  useColorScheme,
   View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { conversationsService } from '@/api/services/conversations.service';
-import { Message } from '@/api/types';
-import { useAuth } from '@/context/auth-context';
-import { TopAppBar } from '@/components/ui/top-app-bar';
-import { BorderRadius, Colors, Spacing, ThemeColors } from '@/constants/theme';
+} from "react-native";
+import { subscribeConversationEvents } from "@/api/services/conversation-events";
+import { conversationsService } from "@/api/services/conversations.service";
+import { Message } from "@/api/types";
+import {
+  AppShell,
+  EmptyState,
+  Icon,
+  InlineBanner,
+  LoadingState,
+} from "@/components/ui";
+import {
+  BorderRadius,
+  Spacing,
+  ThemeColors,
+  TouchTarget,
+  Typography,
+} from "@/constants/theme";
+import { useAuth } from "@/context/auth-context";
+import { useTheme } from "@/hooks/use-theme";
+import { openPhotoPermissionSettings } from "@/utils/photo-permission";
+import {
+  pickPortfolioImage,
+  SelectedPortfolioImage,
+} from "@/utils/portfolio-image";
 
-/** Renders a single message bubble, aligned by sender */
+const MESSAGE_PAGE_SIZE = 30;
+const GROUP_TIME_GAP_MS = 15 * 60 * 1000;
+
+function formatDividerTime(iso: string): string {
+  const date = new Date(iso);
+  const now = new Date();
+  const sameDay =
+    date.getDate() === now.getDate() &&
+    date.getMonth() === now.getMonth() &&
+    date.getFullYear() === now.getFullYear();
+
+  const time = date.toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  if (sameDay) return time;
+
+  const day = date.toLocaleDateString([], { weekday: "short" }).toUpperCase();
+  return `${day} AT ${time}`;
+}
+
 function MessageBubble({
   msg,
   isMe,
   colors,
+  showDivider,
+  isLatestMine,
 }: {
   msg: Message;
   isMe: boolean;
   colors: ThemeColors;
+  showDivider: boolean;
+  isLatestMine: boolean;
 }) {
+  const [showTime, setShowTime] = useState(false);
+  const hasText = Boolean(msg.text?.trim());
+  const hasMedia = Boolean(msg.media?.length);
+
   return (
-    <View
-      style={[
-        styles.bubbleWrap,
-        isMe ? styles.bubbleRight : styles.bubbleLeft,
-      ]}
-    >
-      <View
+    <View style={styles.messageGroup}>
+      {showDivider ? (
+        <Text style={[styles.dividerTime, { color: colors.outline }]}>
+          {formatDividerTime(msg.createdAt)}
+        </Text>
+      ) : null}
+
+      <Pressable
+        onPress={() => setShowTime((prev) => !prev)}
         style={[
-          styles.bubble,
-          {
-            backgroundColor: isMe ? colors.primaryContainer : colors.surfaceSecondary,
-          },
+          styles.bubbleWrap,
+          isMe ? styles.bubbleRight : styles.bubbleLeft,
         ]}
       >
-        {msg.text ? (
-          <Text style={[styles.bubbleText, { color: isMe ? colors.onPrimary : colors.onSurface }]}>
-            {msg.text}
+        {hasText ? (
+          <View
+            style={[
+              styles.bubble,
+              {
+                backgroundColor: isMe
+                  ? colors.primary
+                  : colors.surfaceSecondary,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.bubbleText,
+                { color: isMe ? colors.onPrimary : colors.onSurface },
+              ]}
+            >
+              {msg.text}
+            </Text>
+            {hasMedia
+              ? msg.media?.map((m, i) => (
+                  <Image
+                    key={i}
+                    source={{ uri: m.url }}
+                    accessibilityLabel="Shared image"
+                    resizeMode="cover"
+                    style={[styles.messageImage, styles.imageWithText]}
+                  />
+                ))
+              : null}
+          </View>
+        ) : hasMedia ? (
+          <View style={styles.mediaOnlyWrap}>
+            {msg.media?.map((m, i) => (
+              <Image
+                key={i}
+                source={{ uri: m.url }}
+                accessibilityLabel="Shared image"
+                resizeMode="cover"
+                style={styles.messageImage}
+              />
+            ))}
+          </View>
+        ) : null}
+
+        {showTime ? (
+          <Text
+            style={[
+              styles.externalMeta,
+              {
+                color: colors.outline,
+                alignSelf: isMe ? "flex-end" : "flex-start",
+              },
+            ]}
+          >
+            {new Date(msg.createdAt).toLocaleTimeString([], {
+              hour: "numeric",
+              minute: "2-digit",
+            })}
+          </Text>
+        ) : isLatestMine ? (
+          <Text
+            style={[
+              styles.externalMeta,
+              { color: colors.outline, alignSelf: "flex-end" },
+            ]}
+          >
+            Sent
           </Text>
         ) : null}
-        {msg.media?.map((m, i) => (
-          <Text
-            key={i}
-            style={[styles.bubbleText, { color: isMe ? colors.onPrimary : colors.onSurfaceVariant }]}
-          >
-            [Image]
-          </Text>
-        ))}
-        <Text style={[styles.bubbleTime, { color: isMe ? '#cce0ff' : colors.outline }]}>
-          {new Date(msg.createdAt).toLocaleTimeString([], {
-            hour: '2-digit',
-            minute: '2-digit',
-          })}
-        </Text>
-      </View>
+      </Pressable>
     </View>
   );
 }
 
+/**
+ * Paginated direct messaging thread supporting text and photo attachments.
+ */
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
+  const colors = useTheme();
   const { user } = useAuth();
   const router = useRouter();
 
   const [messages, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [text, setText] = useState('');
+  const [text, setText] = useState("");
+  const [image, setImage] = useState<SelectedPortfolioImage | null>(null);
   const [sending, setSending] = useState(false);
-  /** Oldest message _id known — used as cursor for loading older messages */
   const oldestId = useRef<string | undefined>(undefined);
   const listRef = useRef<FlatList<Message>>(null);
 
@@ -103,114 +200,227 @@ export default function ChatScreen() {
         if (before) setLoadingMore(true);
         else setLoading(true);
         setError(null);
-        const data = await conversationsService.getMessages(id, before);
-        setMessages((prev) => (before ? [...prev, ...data] : data));
+        const data = await conversationsService.getMessages(
+          id,
+          before,
+          MESSAGE_PAGE_SIZE,
+        );
+        if (!before) conversationsService.markRead(id).catch(() => undefined);
+        setMessages((prev) => {
+          if (!before) return data;
+          const existingIds = new Set(prev.map((message) => message._id));
+          return [
+            ...prev,
+            ...data.filter((message) => !existingIds.has(message._id)),
+          ];
+        });
+        setHasMore(data.length === MESSAGE_PAGE_SIZE);
         if (data.length > 0) {
           oldestId.current = data[data.length - 1]._id;
+        } else {
+          oldestId.current = undefined;
         }
       } catch (e: any) {
-        setError(e?.message ?? 'Failed to load messages');
+        setError(e?.message ?? "Failed to load messages");
       } finally {
         setLoading(false);
         setLoadingMore(false);
       }
     },
-    [id]
+    [id],
   );
 
   useEffect(() => {
-    load();
+    void Promise.resolve().then(() => load());
   }, [load]);
 
-  /**
-   * Sends a text message via POST /conversations/:id/messages.
-   * Appends the returned message to the top of the displayed list (newest first).
-   */
+  useEffect(() => {
+    if (!id) return;
+    return subscribeConversationEvents((conversationId) => {
+      if (conversationId !== id) return;
+      conversationsService
+        .getMessages(id)
+        .then((latest) => {
+          conversationsService.markRead(id).catch(() => undefined);
+          setMessages((previous) => {
+            const recentIds = new Set(latest.map((message) => message._id));
+            return [
+              ...latest,
+              ...previous.filter((message) => !recentIds.has(message._id)),
+            ];
+          });
+        })
+        .catch(() => undefined);
+    });
+  }, [id]);
+
+  const chooseImage = useCallback(async () => {
+    if (sending) return;
+    try {
+      const selected = await pickPortfolioImage("library");
+      if (!selected) return;
+      setError(null);
+      setImage(selected);
+    } catch (error: any) {
+      setError(error?.message ?? "Unable to access your photo library.");
+    }
+  }, [sending]);
+
   const handleSend = useCallback(async () => {
     const trimmed = text.trim();
-    if (!trimmed || sending || !id) return;
+    if ((!trimmed && !image) || sending || !id) return;
     try {
       setSending(true);
-      const sent = await conversationsService.sendText(id, trimmed);
-      setText('');
+      const sent = image
+        ? await conversationsService.sendImage(id, image, trimmed || undefined)
+        : await conversationsService.sendText(id, trimmed);
+      setText("");
+      setImage(null);
       setMessages((prev) => [sent, ...prev]);
       listRef.current?.scrollToOffset({ offset: 0, animated: true });
     } catch (e: any) {
-      // Surface error inline without crashing; user can retry
-      setError(e?.message ?? 'Failed to send message');
+      setError(e?.message ?? "Failed to send message");
     } finally {
       setSending(false);
     }
-  }, [id, text, sending]);
+  }, [id, image, text, sending]);
+
+  const canSend = Boolean(text.trim() || image);
 
   return (
-    <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={[styles.screen, { backgroundColor: colors.canvas }]}>
-      <KeyboardAvoidingView
-        style={styles.screen}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
-      >
-      <TopAppBar
-        title="Chat"
-        showBack
-        onBack={() => router.back()}
-        showHelp={false}
-      />
-
+    <AppShell
+      keyboardAvoiding
+      bottomEdge
+      header={{
+        title: "Chat",
+        showBack: true,
+        onBack: () =>
+          router.canGoBack() ? router.back() : router.replace("/messages"),
+      }}
+    >
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={colors.primary} />
-        </View>
-      ) : error ? (
-        <View style={styles.center}>
-          <Text style={[styles.errorText, { color: colors.error }]}>{error}</Text>
-          <TouchableOpacity onPress={() => load()} style={styles.retryBtn}>
-            <Text style={[styles.retryText, { color: colors.primary }]}>Retry</Text>
-          </TouchableOpacity>
+        <LoadingState label="Loading messages…" mode="screen" />
+      ) : error && !messages.length ? (
+        <View style={styles.stateWrap}>
+          <EmptyState
+            icon="error"
+            title="Unable to load messages"
+            description={error}
+            action="Retry"
+            onAction={() => load()}
+          />
         </View>
       ) : (
         <FlatList
           ref={listRef}
+          style={styles.messageList}
           data={messages}
           keyExtractor={(m) => m._id}
           inverted
-          renderItem={({ item }) => (
-            <MessageBubble
-              msg={item}
-              isMe={item.sender === user?.id}
-              colors={colors}
-            />
-          )}
+          renderItem={({ item, index }) => {
+            const olderMsg = messages[index + 1];
+            const showDivider =
+              !olderMsg ||
+              new Date(item.createdAt).getTime() -
+                new Date(olderMsg.createdAt).getTime() >
+                GROUP_TIME_GAP_MS;
+            const isMe = item.sender === user?.id;
+            const isLatestMine = index === 0 && isMe;
+
+            return (
+              <MessageBubble
+                msg={item}
+                isMe={isMe}
+                colors={colors}
+                showDivider={showDivider}
+                isLatestMine={isLatestMine}
+              />
+            );
+          }}
           contentContainerStyle={styles.list}
           onEndReached={() => {
-            if (!loadingMore && oldestId.current) {
+            if (hasMore && !loadingMore && oldestId.current) {
               load(oldestId.current);
             }
           }}
           onEndReachedThreshold={0.3}
           ListFooterComponent={
-            loadingMore ? <ActivityIndicator color={colors.primary} style={styles.loadMore} /> : undefined
+            loadingMore ? (
+              <ActivityIndicator
+                color={colors.primary}
+                style={styles.loadMore}
+              />
+            ) : undefined
           }
         />
       )}
 
-      {/* Compose bar */}
+      {image ? (
+        <View
+          style={[
+            styles.imagePreview,
+            {
+              backgroundColor: colors.surfaceSecondary,
+              borderColor: colors.border,
+            },
+          ]}
+        >
+          <Image source={{ uri: image.uri }} style={styles.previewImage} />
+          <Text
+            style={[styles.previewLabel, { color: colors.onSurfaceVariant }]}
+          >
+            Image ready to send
+          </Text>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Remove selected image"
+            onPress={() => setImage(null)}
+            style={styles.removePreviewBtn}
+          >
+            <Icon name="close" size={20} color={colors.outline} />
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
+      {error && (messages.length > 0 || image) ? (
+        <InlineBanner
+          tone="error"
+          message={error}
+          actionLabel={
+            error.includes("Open Settings") ? "Open Settings" : undefined
+          }
+          actionAccessibilityLabel="Open device settings to allow photo access"
+          onAction={() => void openPhotoPermissionSettings()}
+          style={styles.permissionNotice}
+        />
+      ) : null}
+
       <View
         style={[
           styles.compose,
-          { backgroundColor: colors.surface, borderColor: colors.border },
+          { backgroundColor: colors.canvas, borderTopColor: colors.border },
         ]}
       >
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Attach image"
+          accessibilityHint="Choose a photo to attach to this conversation"
+          onPress={chooseImage}
+          disabled={sending}
+          style={styles.attachButton}
+        >
+          <Icon name="image" size={22} color={colors.primary} />
+        </TouchableOpacity>
         <TextInput
+          accessibilityLabel="Message input"
           style={[
             styles.input,
             {
               backgroundColor: colors.surfaceSecondary,
               color: colors.onSurface,
-              borderColor: colors.border,
             },
           ]}
-          placeholder="Type a message…"
+          placeholder={image ? "Add a caption…" : "Message"}
           placeholderTextColor={colors.outline}
           value={text}
           onChangeText={setText}
@@ -219,68 +429,128 @@ export default function ChatScreen() {
           returnKeyType="default"
         />
         <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Send message"
           style={[
             styles.sendBtn,
-            { backgroundColor: text.trim() ? colors.primary : colors.surfaceSecondary },
+            {
+              backgroundColor: canSend
+                ? colors.primary
+                : colors.surfaceSecondary,
+            },
           ]}
           onPress={handleSend}
-          disabled={!text.trim() || sending}
+          disabled={!canSend || sending}
           activeOpacity={0.8}
         >
           {sending ? (
             <ActivityIndicator size="small" color={colors.onPrimary} />
           ) : (
-            <Text style={[styles.sendIcon, { color: text.trim() ? colors.onPrimary : colors.outline }]}>
-              ↑
-            </Text>
+            <Icon
+              name="send"
+              size={18}
+              color={canSend ? colors.onPrimary : colors.outline}
+            />
           )}
         </TouchableOpacity>
       </View>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+    </AppShell>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.xl },
-  list: { padding: Spacing.lg, paddingBottom: Spacing.xl },
-  loadMore: { marginVertical: Spacing.sm },
-  bubbleWrap: { marginBottom: Spacing.sm, maxWidth: '80%' },
-  bubbleLeft: { alignSelf: 'flex-start' },
-  bubbleRight: { alignSelf: 'flex-end' },
-  bubble: {
-    borderRadius: BorderRadius.lg,
-    paddingVertical: Spacing.sm,
-    paddingHorizontal: Spacing.md,
+  stateWrap: {
+    padding: Spacing.gutter,
   },
-  bubbleText: { fontSize: 14, lineHeight: 20 },
-  bubbleTime: { fontSize: 10, marginTop: 2, alignSelf: 'flex-end' },
+  messageList: { flex: 1 },
+  list: {
+    paddingBottom: Spacing.md,
+    paddingHorizontal: Spacing.md,
+    paddingTop: Spacing.sm,
+  },
+  loadMore: { marginVertical: Spacing.sm },
+  messageGroup: { width: "100%" },
+  dividerTime: {
+    fontSize: 11,
+    fontWeight: "500",
+    marginVertical: Spacing.md,
+    textAlign: "center",
+  },
+  bubbleWrap: { marginBottom: 4, maxWidth: "78%" },
+  bubbleLeft: { alignSelf: "flex-start" },
+  bubbleRight: { alignSelf: "flex-end" },
+  bubble: {
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  bubbleText: { fontSize: 15, lineHeight: 20 },
+  mediaOnlyWrap: {
+    borderRadius: 18,
+    overflow: "hidden",
+  },
+  messageImage: {
+    borderRadius: 18,
+    height: 210,
+    maxWidth: 240,
+    width: 210,
+  },
+  imageWithText: {
+    marginTop: Spacing.xs,
+  },
+  externalMeta: {
+    fontSize: 11,
+    marginHorizontal: 4,
+    marginTop: 3,
+  },
   compose: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    padding: Spacing.md,
-    borderTopWidth: 1,
-    gap: Spacing.sm,
+    alignItems: "flex-end",
+    borderTopWidth: StyleSheet.hairlineWidth,
+    flexDirection: "row",
+    gap: Spacing.xs,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.sm,
+  },
+  attachButton: {
+    alignItems: "center",
+    height: TouchTarget.minSize,
+    justifyContent: "center",
+    width: TouchTarget.minSize,
   },
   input: {
+    borderRadius: BorderRadius.xl,
     flex: 1,
-    borderRadius: BorderRadius.lg,
-    borderWidth: 1,
+    fontSize: Typography.input.fontSize,
+    maxHeight: 110,
+    minHeight: TouchTarget.minSize,
     paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    fontSize: 14,
-    maxHeight: 100,
+    paddingVertical: Spacing.sm + 2,
   },
   sendBtn: {
-    width: 40,
-    height: 40,
+    alignItems: "center",
     borderRadius: BorderRadius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
+    height: TouchTarget.minSize,
+    justifyContent: "center",
+    width: TouchTarget.minSize,
   },
-  sendIcon: { fontSize: 18, fontWeight: '700' },
-  errorText: { fontSize: 14, textAlign: 'center', marginBottom: Spacing.sm },
-  retryBtn: { paddingVertical: Spacing.sm, paddingHorizontal: Spacing.lg },
-  retryText: { fontSize: 14, fontWeight: '600' },
+  imagePreview: {
+    alignItems: "center",
+    borderTopWidth: 1,
+    flexDirection: "row",
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.xs,
+  },
+  previewImage: { borderRadius: BorderRadius.sm, height: 42, width: 42 },
+  previewLabel: { flex: 1, fontSize: 12, fontWeight: "600" },
+  removePreviewBtn: {
+    alignItems: "center",
+    height: TouchTarget.minSize,
+    justifyContent: "center",
+    width: TouchTarget.minSize,
+  },
+  permissionNotice: {
+    marginBottom: Spacing.xs,
+    marginHorizontal: Spacing.md,
+  },
 });

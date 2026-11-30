@@ -8,32 +8,36 @@
  * Tapping a row navigates to the message thread screen (5.3).
  */
 
-import { useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useState } from 'react';
+import { useRouter } from "expo-router";
+import React, { useCallback, useEffect, useState } from "react";
+import { FlatList, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { subscribeConversationEvents } from "@/api/services/conversation-events";
+import { conversationsService } from "@/api/services/conversations.service";
+import { Conversation } from "@/api/types";
 import {
-  ActivityIndicator,
-  FlatList,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  useColorScheme,
-  View,
-} from 'react-native';
-import { useAuth } from '@/context/auth-context';
-import { conversationsService } from '@/api/services/conversations.service';
-import { Conversation } from '@/api/types';
-import { AppShell } from '@/components/ui';
-import { BorderRadius, Colors, Spacing, ThemeColors } from '@/constants/theme';
+  AppShell,
+  Avatar,
+  EmptyContentCard,
+  EmptyState,
+  LoadingState,
+  SearchBar,
+} from "@/components/ui";
+import {
+  BorderRadius,
+  Spacing,
+  ThemeColors,
+  TouchTarget,
+} from "@/constants/theme";
+import { useAuth } from "@/context/auth-context";
+import { useTheme } from "@/hooks/use-theme";
 
-/** Returns the other participant (not the current user) from a conversation */
 function otherParticipant(conv: Conversation, myId: string) {
   return conv.participants.find((p) => p._id !== myId) ?? conv.participants[0];
 }
 
-/** Formats lastMessageAt or updatedAt into a short date/time label */
 function timeLabel(conv: Conversation): string {
   const raw = conv.lastMessageAt ?? conv.updatedAt;
-  if (!raw) return '';
+  if (!raw) return "";
   const date = new Date(raw);
   const now = new Date();
   const sameDay =
@@ -41,7 +45,7 @@ function timeLabel(conv: Conversation): string {
     date.getMonth() === now.getMonth() &&
     date.getFullYear() === now.getFullYear();
   return sameDay
-    ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    ? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
     : date.toLocaleDateString();
 }
 
@@ -54,40 +58,78 @@ interface RowProps {
 
 function ConversationRow({ conv, myId, colors, onPress }: RowProps) {
   const other = otherParticipant(conv, myId);
-  const initials = other?.fullName
-    ? other.fullName.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()
-    : '?';
+  const hasUnread = (conv.unreadCount ?? 0) > 0;
 
   return (
     <TouchableOpacity
-      style={[styles.row, { borderColor: colors.border, backgroundColor: colors.surface }]}
+      accessibilityRole="button"
+      accessibilityLabel={`Open conversation with ${other?.fullName ?? "Unknown"}`}
+      style={[
+        styles.row,
+        { borderColor: colors.border, backgroundColor: colors.surface },
+      ]}
       onPress={() => onPress(conv)}
       activeOpacity={0.7}
     >
-      <View style={[styles.avatar, { backgroundColor: colors.primaryContainer }]}>
-        <Text style={[styles.avatarText, { color: colors.onPrimary }]}>{initials}</Text>
-      </View>
+      <Avatar name={other?.fullName} uri={other?.avatarUrl} />
+
       <View style={styles.rowContent}>
-        <View style={styles.rowTop}>
-          <Text style={[styles.name, { color: colors.onSurface }]} numberOfLines={1}>
-            {other?.fullName ?? 'Unknown'}
+        <Text
+          style={[
+            styles.name,
+            { color: colors.onSurface },
+            hasUnread && styles.unreadText,
+          ]}
+          numberOfLines={1}
+        >
+          {other?.fullName ?? "Unknown"}
+        </Text>
+        {conv.lastMessageText ? (
+          <Text
+            style={[
+              styles.preview,
+              { color: hasUnread ? colors.onSurface : colors.onSurfaceVariant },
+              hasUnread && styles.unreadText,
+            ]}
+            numberOfLines={1}
+          >
+            {conv.lastMessageText}
           </Text>
-          <Text style={[styles.time, { color: colors.outline }]}>{timeLabel(conv)}</Text>
-        </View>
+        ) : null}
+      </View>
+
+      <View style={styles.rowMeta}>
+        <Text
+          style={[
+            styles.time,
+            { color: hasUnread ? colors.onSurface : colors.outline },
+            hasUnread && styles.unreadTime,
+          ]}
+        >
+          {timeLabel(conv)}
+        </Text>
+        {hasUnread ? (
+          <View
+            style={[styles.unreadDot, { backgroundColor: colors.primary }]}
+          />
+        ) : null}
       </View>
     </TouchableOpacity>
   );
 }
 
+/**
+ * Active conversations inbox with real-time search and unread indicators.
+ */
 export default function MessagesScreen() {
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
+  const colors = useTheme();
   const router = useRouter();
   const { user } = useAuth();
 
   const [items, setItems] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -96,57 +138,83 @@ export default function MessagesScreen() {
       const data = await conversationsService.list();
       setItems(data);
     } catch (e: any) {
-      setError(e?.message ?? 'Failed to load conversations');
+      setError(e?.message ?? "Failed to load conversations");
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    load();
+    void Promise.resolve().then(load);
   }, [load]);
+
+  useEffect(() => {
+    return subscribeConversationEvents(() => {
+      conversationsService
+        .list()
+        .then(setItems)
+        .catch(() => undefined);
+    });
+  }, []);
+
+  const visibleItems = items.filter((conv) => {
+    const text = `${conv.participants.map((participant) => participant.fullName).join(" ")} ${conv.lastMessageText ?? ""}`;
+    return text.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
+  });
 
   const handlePress = useCallback(
     (conv: Conversation) => {
       router.push(`/messages/${conv._id}` as any);
     },
-    [router]
+    [router],
   );
 
   return (
-    <AppShell header={{ title: 'Messages', showBack: false, showHelp: false }} activeTab={null}>
+    <AppShell
+      header={{ title: "Messages", showBack: true }}
+      activeTab="messages"
+    >
+      <SearchBar
+        accessibilityLabel="Search messages"
+        clearAccessibilityLabel="Clear message search"
+        containerStyle={styles.searchBox}
+        placeholder="Search conversations"
+        value={query}
+        onChangeText={setQuery}
+      />
 
-      {loading && (
-        <View style={styles.center}>
-          <ActivityIndicator color={colors.primary} />
+      {loading ? (
+        <LoadingState label="Loading conversations…" mode="screen" />
+      ) : error ? (
+        <View style={styles.stateWrap}>
+          <EmptyState
+            icon="error"
+            title="Unable to load messages"
+            description={error}
+            action="Retry"
+            onAction={load}
+          />
         </View>
-      )}
-
-      {!loading && error && (
-        <View style={styles.center}>
-          <Text style={[styles.errorText, { color: colors.error }]}>{error}</Text>
-          <TouchableOpacity onPress={load} style={styles.retryBtn}>
-            <Text style={[styles.retryText, { color: colors.primary }]}>Retry</Text>
-          </TouchableOpacity>
+      ) : visibleItems.length === 0 ? (
+        <View style={styles.stateWrap}>
+          <EmptyContentCard
+            icon="chat"
+            title={query ? "No matching conversations" : "No conversations yet"}
+            description={
+              query
+                ? "Try a different name or message."
+                : "Visit a member profile to start a conversation."
+            }
+          />
         </View>
-      )}
-
-      {!loading && !error && items.length === 0 && (
-        <View style={styles.center}>
-          <Text style={[styles.emptyText, { color: colors.onSurfaceVariant }]}>
-            No conversations yet. Apply to an opportunity to start chatting.
-          </Text>
-        </View>
-      )}
-
-      {!loading && !error && items.length > 0 && (
+      ) : (
         <FlatList
-          data={items}
+          data={visibleItems}
           keyExtractor={(c) => c._id}
           renderItem={({ item }) => (
             <ConversationRow
               conv={item}
-              myId={user?.id ?? ''}
+              myId={user?.id ?? ""}
               colors={colors}
               onPress={handlePress}
             />
@@ -159,32 +227,53 @@ export default function MessagesScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.xl },
-  list: { padding: Spacing.lg, paddingBottom: 100 },
+  searchBox: { marginHorizontal: Spacing.gutter, marginTop: Spacing.md },
+  stateWrap: {
+    padding: Spacing.gutter,
+  },
+  list: { padding: Spacing.gutter, paddingBottom: Spacing.xl },
   row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: Spacing.lg,
-    marginBottom: Spacing.sm,
+    alignItems: "center",
     borderRadius: BorderRadius.lg,
     borderWidth: 1,
+    flexDirection: "row",
     gap: Spacing.md,
+    marginBottom: Spacing.sm,
+    minHeight: TouchTarget.comfortable + 16,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
   },
-  avatar: {
-    width: 44,
-    height: 44,
+  rowContent: {
+    flex: 1,
+    gap: 3,
+    justifyContent: "center",
+    minWidth: 0,
+  },
+  name: {
+    fontSize: 15,
+    fontWeight: "500",
+  },
+  preview: {
+    fontSize: 13,
+    fontWeight: "400",
+  },
+  unreadText: {
+    fontWeight: "700",
+  },
+  rowMeta: {
+    alignItems: "flex-end",
+    gap: 6,
+    justifyContent: "center",
+  },
+  time: {
+    fontSize: 12,
+  },
+  unreadTime: {
+    fontWeight: "600",
+  },
+  unreadDot: {
     borderRadius: BorderRadius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
+    height: 10,
+    width: 10,
   },
-  avatarText: { fontSize: 15, fontWeight: '700' },
-  rowContent: { flex: 1 },
-  rowTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  name: { fontSize: 15, fontWeight: '600', flex: 1, marginRight: Spacing.sm },
-  time: { fontSize: 11 },
-  errorText: { fontSize: 14, textAlign: 'center', marginBottom: Spacing.sm },
-  retryBtn: { paddingVertical: Spacing.sm, paddingHorizontal: Spacing.lg },
-  retryText: { fontSize: 14, fontWeight: '600' },
-  emptyText: { fontSize: 14, textAlign: 'center', lineHeight: 20 },
 });
