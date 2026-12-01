@@ -20,8 +20,6 @@ type Party = 'requester' | 'provider';
 const BOTH: Party[] = ['requester', 'provider'];
 const roleOf = (a: any, uid: string): Party =>
   a.requester.toString() === uid ? 'requester' : 'provider';
-const other = (a: any, uid: string) =>
-  roleOf(a, uid) === 'requester' ? a.provider : a.requester;
 
 @Injectable()
 export class AssignmentsService {
@@ -30,6 +28,7 @@ export class AssignmentsService {
     @InjectModel('AgreementEvent') private events: Model<any>,
     @InjectModel('Opportunity') private opps: Model<any>,
     @InjectModel('Conversation') private conversations: Model<any>,
+    @InjectModel('Payment') private payments: Model<any>,
     private audit: AuditService,
     private notifications: NotificationsService,
   ) {}
@@ -46,16 +45,22 @@ export class AssignmentsService {
     return this.assignments
       .find({ $or: [{ requester: uid }, { provider: uid }] })
       .populate('opportunity', 'title')
+      .populate('requester provider', 'fullName avatarUrl')
       .sort({ updatedAt: -1 })
       .lean();
   }
   async getOne(id: string, uid: string) {
-    const assignment = await (await this.load(id, uid)).populate('opportunity', 'title');
+    const assignment = await this.load(id, uid);
+    await assignment.populate('opportunity', 'title');
+    await assignment.populate('requester provider', 'fullName avatarUrl');
     const conversation: any = await this.conversations
       .findOne({ assignment: id, participants: uid })
       .select('_id')
       .lean();
-    return { ...assignment.toObject(), conversationId: conversation?._id?.toString() };
+    return {
+      ...assignment.toObject(),
+      conversationId: conversation?._id?.toString(),
+    };
   }
   async agreementHistory(id: string, uid: string) {
     await this.load(id, uid);
@@ -105,8 +110,8 @@ export class AssignmentsService {
     await this.audit.log(uid, 'agreement.proposed', 'assignment', id, {
       version: u.agreementVersion,
     });
-    this.notifications.notify(
-      u.provider,
+    this.notifications.notifyParticipants(
+      [u.requester, u.provider],
       'agreement.proposed',
       'The requester proposed new agreement terms',
       'assignment',
@@ -152,8 +157,8 @@ export class AssignmentsService {
         version,
       });
     }
-    this.notifications.notify(
-      other(a, uid),
+    this.notifications.notifyParticipants(
+      [a.requester, a.provider],
       'agreement.accepted',
       'The other party accepted the agreement',
       'assignment',
@@ -173,8 +178,8 @@ export class AssignmentsService {
       eventType: 'rejected',
       agreementSnapshot: a.agreedDetails,
     });
-    this.notifications.notify(
-      other(a, uid),
+    this.notifications.notifyParticipants(
+      [a.requester, a.provider],
       'agreement.rejected',
       'The other party rejected the agreement. Please revise the terms.',
       'assignment',
@@ -203,7 +208,11 @@ export class AssignmentsService {
       );
     assertTransition(a.status, to);
     const u = await this.assignments.findOneAndUpdate(
-      { _id: id, status: a.status },
+      {
+        _id: id,
+        status: a.status,
+        ...(to === 'cancelled' ? { paymentLocked: { $ne: true } } : {}),
+      },
       { status: to, ...extra },
       { new: true },
     );
@@ -214,10 +223,12 @@ export class AssignmentsService {
     await this.audit.log(uid, `assignment.${to}`, 'assignment', id, {
       from: a.status,
     });
-    this.notifications.notify(
-      other(a, uid),
+    this.notifications.notifyParticipants(
+      [a.requester, a.provider],
       `assignment.${to}`,
-      `Assignment is now ${to.replace('_', ' ')}`,
+      to === 'cancelled'
+        ? `Assignment cancelled: ${(extra as any).cancellationReason}`
+        : `Assignment is now ${to.replace('_', ' ')}`,
       'assignment',
       id,
     );
@@ -246,25 +257,62 @@ export class AssignmentsService {
       { requesterConfirmedCompleteAt: new Date(), isActive: false },
     );
   }
-  raiseConcern(id: string, uid: string) {
+  raiseConcern(id: string, uid: string, reason: string) {
     return this.transition(
       id,
       uid,
       ['completion_pending'],
       'in_progress',
       ['requester'],
-      { providerReportedCompleteAt: null },
+      {
+        providerReportedCompleteAt: null,
+        completionConcern: {
+          reason: reason.trim(),
+          raisedAt: new Date(),
+          raisedBy: uid,
+        },
+      },
     );
   }
-  cancel(id: string, uid: string) {
+  async cancel(id: string, uid: string, reason: string) {
+    if (!reason?.trim() || reason.trim().length < 3)
+      throw new BadRequestException('Please provide a cancellation reason');
+    if (
+      await this.payments.exists({
+        assignment: id,
+        status: 'mutually_acknowledged',
+      })
+    )
+      throw new ConflictException(
+        'This assignment cannot be cancelled after both parties acknowledge payment',
+      );
     return this.transition(
       id,
       uid,
       ['awaiting_agreement', 'agreed', 'in_progress', 'completion_pending'],
       'cancelled',
       BOTH,
-      { isActive: false },
+      {
+        isActive: false,
+        cancellationReason: reason.trim(),
+        cancelledAt: new Date(),
+      },
     );
+  }
+
+  async lockAfterPayment(id: string) {
+    const result = await this.assignments.updateOne(
+      {
+        _id: id,
+        status: { $in: ['in_progress', 'completion_pending', 'completed'] },
+        paymentLocked: { $ne: true },
+      },
+      { $set: { paymentLocked: true } },
+    );
+    if (!result.modifiedCount)
+      throw new ConflictException(
+        'Assignment is no longer available for payment acknowledgment',
+      );
   }
 
   /** Public, limited view of a user's finished work (no agreement details or messages). */

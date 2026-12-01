@@ -13,6 +13,7 @@ import { ObjectIdPipe } from '../../common/pipes/object-id.pipe';
 import { ZodPipe } from '../../common/pipes/zod.pipe';
 import {
   cancelSchema,
+  concernSchema,
   proposeSchema,
   statusSchema,
   versionSchema,
@@ -99,17 +100,18 @@ export class AssignmentsController {
   @Post(':id/completion/concern') @HttpCode(200) concern(
     @Param('id', ObjectIdPipe) id: string,
     @CurrentUser('id') uid: string,
+    @Body(new ZodPipe(concernSchema)) b: { reason: string },
   ) {
-    return this.s.raiseConcern(id, uid);
+    return this.s.raiseConcern(id, uid, b.reason);
   }
-  
+
   @Post(':id/cancel')
   @HttpCode(200)
   cancel(
     @Param('id', ObjectIdPipe) id: string,
     @CurrentUser('id') uid: string,
-    @Body(new ZodPipe(cancelSchema)) _b: unknown,
+    @Body(new ZodPipe(cancelSchema)) b: { reason: string },
   ) {
-    return this.s.cancel(id, uid);
+    return this.s.cancel(id, uid, b.reason);
   }
 }

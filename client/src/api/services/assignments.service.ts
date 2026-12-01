@@ -8,13 +8,13 @@
  * Each method maps 1-to-1 with a backend endpoint; no extra abstraction is added.
  */
 
-import { client } from '../core/client';
-import { AgreementEvent, Assignment } from '../types';
+import { client } from "../core/client";
+import { AgreementEvent, Assignment } from "../types";
 
 export const assignmentsService = {
   /** GET /assignments/mine — all assignments where the current user is requester or provider */
   async listMine(): Promise<Assignment[]> {
-    return client.get<Assignment[]>('/assignments/mine');
+    return client.get<Assignment[]>("/assignments/mine");
   },
 
   /**
@@ -43,7 +43,9 @@ export const assignmentsService = {
    * @param version Current agreementVersion from the assignment record
    */
   async acceptAgreement(id: string, version: number): Promise<Assignment> {
-    return client.post<Assignment>(`/assignments/${id}/agreement/accept`, { version });
+    return client.post<Assignment>(`/assignments/${id}/agreement/accept`, {
+      version,
+    });
   },
 
   /**
@@ -53,7 +55,9 @@ export const assignmentsService = {
    * @param version Current agreementVersion from the assignment record
    */
   async rejectAgreement(id: string, version: number): Promise<Assignment> {
-    return client.post<Assignment>(`/assignments/${id}/agreement/reject`, { version });
+    return client.post<Assignment>(`/assignments/${id}/agreement/reject`, {
+      version,
+    });
   },
 
   /**
@@ -62,7 +66,9 @@ export const assignmentsService = {
    * @param id Assignment _id
    */
   async startWork(id: string): Promise<Assignment> {
-    return client.patch<Assignment>(`/assignments/${id}/status`, { status: 'in_progress' });
+    return client.patch<Assignment>(`/assignments/${id}/status`, {
+      status: "in_progress",
+    });
   },
 
   /**
@@ -88,8 +94,10 @@ export const assignmentsService = {
    * Rolls status back to in_progress so the provider can address issues.
    * @param id Assignment _id
    */
-  async raiseConcern(id: string): Promise<Assignment> {
-    return client.post<Assignment>(`/assignments/${id}/completion/concern`);
+  async raiseConcern(id: string, reason: string): Promise<Assignment> {
+    return client.post<Assignment>(`/assignments/${id}/completion/concern`, {
+      reason: reason.trim(),
+    });
   },
 
   /**
@@ -97,7 +105,9 @@ export const assignmentsService = {
    * Valid from: awaiting_agreement, agreed, in_progress, completion_pending.
    * @param id Assignment _id
    */
-  async cancel(id: string): Promise<Assignment> {
-    return client.post<Assignment>(`/assignments/${id}/cancel`, {});
+  async cancel(id: string, reason: string): Promise<Assignment> {
+    return client.post<Assignment>(`/assignments/${id}/cancel`, {
+      reason: reason.trim(),
+    });
   },
 };

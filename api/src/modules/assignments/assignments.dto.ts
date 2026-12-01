@@ -10,5 +10,8 @@ export const proposeSchema = z.object({
 });
 export const statusSchema = z.object({ status: z.literal('in_progress') });
 export const cancelSchema = z.object({
-  reason: z.string().trim().max(300).optional(),
+  reason: z.string().trim().min(3).max(300),
+});
+export const concernSchema = z.object({
+  reason: z.string().trim().min(10).max(500),
 });

@@ -42,7 +42,16 @@ export const AssignmentSchema = new Schema(
     },
     providerReportedCompleteAt: { type: Date, default: null },
     requesterConfirmedCompleteAt: { type: Date, default: null },
+    completionConcern: {
+      reason: { type: String, maxlength: 500 },
+      raisedAt: Date,
+      raisedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    },
     isActive: { type: Boolean, default: true },
+    cancellationReason: { type: String, maxlength: 300 },
+    cancelledAt: Date,
+    retentionHold: { type: Boolean, default: false },
+    paymentLocked: { type: Boolean, default: false },
   },
   { timestamps: true },
 );
