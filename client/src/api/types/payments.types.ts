@@ -3,9 +3,9 @@
  * @description Direct peer-to-peer payment declaration and acknowledgment contracts.
  */
 
-import { Assignment } from './assignments.types';
+import { Assignment } from "./assignments.types";
 
-export type PaymentStatus = 'requester_declared_paid' | 'mutually_acknowledged';
+export type PaymentStatus = "requester_declared_paid" | "mutually_acknowledged";
 
 export interface Payment {
   _id: string;
@@ -17,4 +17,3 @@ export interface Payment {
   createdAt?: string;
   updatedAt?: string;
 }
-

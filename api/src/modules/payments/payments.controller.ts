@@ -22,7 +22,7 @@ export class PaymentsController {
   ) {
     return this.svc.declare(id, uid);
   }
-  
+
   @Post('confirm') @HttpCode(200) confirm(
     @Param('id', ObjectIdPipe) id: string,
     @CurrentUser('id') uid: string,

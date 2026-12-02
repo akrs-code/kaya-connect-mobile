@@ -47,8 +47,8 @@ export class PaymentsService {
       status: 'requester_declared_paid',
     });
     await this.audit.log(uid, 'payment.declared', 'assignment', id);
-    this.notifications.notify(
-      a.provider,
+    this.notifications.notifyParticipants(
+      [a.requester, a.provider],
       'payment.declared',
       'The requester says payment was made. Please confirm if you received it.',
       'assignment',
@@ -61,6 +61,14 @@ export class PaymentsService {
     const a = await this.paidAssignment(id, uid);
     if (a.provider.toString() !== uid)
       throw new ForbiddenException('Only the provider can confirm receipt');
+    if (
+      !(await this.payments.exists({
+        assignment: id,
+        status: 'requester_declared_paid',
+      }))
+    )
+      throw new ConflictException('No pending payment declaration to confirm');
+    await this.assignments.lockAfterPayment(id);
     const p = await this.payments.findOneAndUpdate(
       { assignment: id, status: 'requester_declared_paid' },
       {
@@ -72,8 +80,8 @@ export class PaymentsService {
     if (!p)
       throw new ConflictException('No pending payment declaration to confirm');
     await this.audit.log(uid, 'payment.confirmed', 'assignment', id);
-    this.notifications.notify(
-      a.requester,
+    this.notifications.notifyParticipants(
+      [a.requester, a.provider],
       'payment.confirmed',
       'The provider confirmed receipt',
       'assignment',

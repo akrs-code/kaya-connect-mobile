@@ -2,13 +2,13 @@
  * @file payments.service.ts
  * @description API service for managing direct peer-to-peer payment acknowledgment.
  *
- * Why: KayaConnect operates an escrow/acknowledgment system where fiat is transferred
+ * Why: KayaConnect records payment acknowledgments while fiat is transferred
  * directly peer-to-peer (GCash, Maya, Cash). The requester declares that payment was sent,
  * and the provider confirms receipt. Both steps are recorded by the backend.
  */
 
-import { client } from '../core/client';
-import { Payment } from '../types';
+import { client } from "../core/client";
+import { Payment } from "../types";
 
 export const paymentsService = {
   /**
@@ -35,4 +35,3 @@ export const paymentsService = {
     return client.post<Payment>(`/assignments/${assignmentId}/payment/confirm`);
   },
 };
-

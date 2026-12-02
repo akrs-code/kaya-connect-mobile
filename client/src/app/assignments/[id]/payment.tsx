@@ -1,512 +1,346 @@
 /**
  * @file assignments/[id]/payment.tsx
- * @description Screen 7.1 — Payment Acknowledgment.
- *
- * Why: KayaConnect operates a non-custodial direct peer-to-peer escrow model.
- * Fiat payments (GCash, Maya, Cash) are transferred directly between students.
- * This screen provides a two-phase mutual acknowledgment pipeline:
- * 1. Requester declares payment sent (POST /assignments/:id/payment/declare).
- * 2. Provider confirms funds received (POST /assignments/:id/payment/confirm).
+ * @description Direct payment declaration and mutual receipt acknowledgment flow.
  */
 
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useState } from 'react';
+import { useLocalSearchParams, useRouter } from "expo-router";
+import React, { useCallback, useEffect, useState } from "react";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { assignmentsService } from "@/api/services/assignments.service";
+import { paymentsService } from "@/api/services/payments.service";
+import { Assignment, Payment } from "@/api/types";
 import {
-  ActivityIndicator,
-  Alert,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  useColorScheme,
-  View,
-} from 'react-native';
-import { assignmentsService } from '@/api/services/assignments.service';
-import { paymentsService } from '@/api/services/payments.service';
-import { Assignment, Payment } from '@/api/types';
-import { useAuth } from '@/context/auth-context';
-import { AppShell, TopAppBar } from '@/components/ui';
-import { BorderRadius, Colors, Spacing } from '@/constants/theme';
+  AppShell,
+  Badge,
+  Button,
+  Card,
+  ConfirmSheet,
+  EmptyState,
+  Icon,
+  InlineBanner,
+  LoadingState,
+} from "@/components/ui";
+import { Spacing } from "@/constants/theme";
+import { useAuth } from "@/context/auth-context";
+import { useTheme } from "@/hooks/use-theme";
 
-/** Formats ISO timestamp to human-friendly string */
-function formatTime(dateStr?: string | null): string {
-  if (!dateStr) return '—';
-  return new Date(dateStr).toLocaleString([], {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
+const displayTime = (value?: string | null) =>
+  value
+    ? new Date(value).toLocaleString([], {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      })
+    : "Not recorded";
+const entityId = (value: any) =>
+  typeof value === "string" ? value : (value?._id ?? value?.id ?? "");
+const titleFor = (assignment: Assignment) =>
+  typeof assignment.opportunity === "object"
+    ? (assignment.opportunity.title ?? "Task assignment")
+    : "Task assignment";
 
-function getUserId(ref: any): string {
-  if (!ref) return '';
-  if (typeof ref === 'string') return ref;
-  return ref._id || ref.id || '';
-}
-
-function getUserName(ref: any, fallback: string): string {
-  if (!ref) return fallback;
-  if (typeof ref === 'object' && ref.fullName) return ref.fullName;
-  return fallback;
-}
-
+/**
+ * Payment acknowledgment screen allowing requesters to declare direct payment
+ * and providers to confirm receipt.
+ */
 export default function PaymentAcknowledgmentScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
-  const { user } = useAuth();
   const router = useRouter();
-
+  const { user } = useAuth();
+  const colors = useTheme();
   const [assignment, setAssignment] = useState<Assignment | null>(null);
   const [payment, setPayment] = useState<Payment | null>(null);
   const [loading, setLoading] = useState(true);
-  const [actionLoading, setActionLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [confirmMode, setConfirmMode] = useState<"declare" | "confirm" | null>(
+    null,
+  );
+  const [actionError, setActionError] = useState("");
 
-  const loadData = useCallback(async () => {
+  const load = useCallback(async () => {
     if (!id) return;
     try {
       setLoading(true);
-      setError(null);
-      const [assnData, payData] = await Promise.all([
-        assignmentsService.getOne(id),
-        paymentsService.get(id),
-      ]);
-      setAssignment(assnData);
-      setPayment(payData);
-    } catch (err: any) {
-      setError(err?.message ?? 'Failed to load payment acknowledgment data');
+      setError("");
+      const current = await assignmentsService.getOne(id);
+      setAssignment(current);
+      setPayment(await paymentsService.get(id));
+    } catch (cause: any) {
+      setError(cause?.message ?? "Unable to load payment details.");
     } finally {
       setLoading(false);
     }
   }, [id]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    void Promise.resolve().then(load);
+  }, [load]);
 
-  const currentUserId = user?.id ?? '';
-  const isRequester = assignment ? getUserId(assignment.requester) === currentUserId : false;
-  const isProvider = assignment ? getUserId(assignment.provider) === currentUserId : false;
-
-  const isDeclared = !!payment?.requesterDeclaredPaidAt;
-  const isConfirmed = payment?.status === 'mutually_acknowledged';
-
-  /** Requester declares funds sent */
-  const handleDeclare = async () => {
-    if (!id) return;
-    Alert.alert('Declare payment sent?', `Confirm that you sent ₱${Number(agreedAmount).toLocaleString()} to the provider. This cannot be undone.`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Declare payment',
-        onPress: async () => {
-          try {
-            setActionLoading(true);
-            const updated = await paymentsService.declare(id);
-            setPayment(updated);
-            Alert.alert('Payment Declared', 'The provider has been notified to verify and acknowledge receipt.');
-          } catch (err: any) {
-            Alert.alert('Declaration Failed', err?.message ?? 'Could not declare payment.');
-          } finally {
-            setActionLoading(false);
-          }
-        },
-      },
-    ]);
+  const declare = () => {
+    if (!id || !assignment || saving) return;
+    setActionError("");
+    setConfirmMode("declare");
   };
 
-  /** Provider confirms receipt of funds */
-  const handleConfirm = async () => {
-    if (!id) return;
-    Alert.alert('Confirm payment received?', `Confirm that you received ₱${Number(agreedAmount).toLocaleString()}. This acknowledgment cannot be undone.`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Confirm receipt',
-        onPress: async () => {
-          try {
-            setActionLoading(true);
-            const updated = await paymentsService.confirm(id);
-            setPayment(updated);
-            Alert.alert('Payment Acknowledged', 'The direct payment has been acknowledged by both participants.');
-          } catch (err: any) {
-            Alert.alert('Confirmation Failed', err?.message ?? 'Could not confirm receipt.');
-          } finally {
-            setActionLoading(false);
-          }
-        },
-      },
-    ]);
+  const confirm = () => {
+    if (!id || !assignment || saving) return;
+    setActionError("");
+    setConfirmMode("confirm");
   };
 
-  const oppTitle = assignment
-    ? typeof assignment.opportunity === 'object' && assignment.opportunity
-      ? assignment.opportunity.title ?? 'Task Assignment'
-      : 'Task Assignment'
-    : 'Task Assignment';
+  const runConfirmedPaymentAction = async () => {
+    if (!id || !confirmMode || saving) return;
+    try {
+      setSaving(true);
+      setActionError("");
+      setPayment(
+        confirmMode === "declare"
+          ? await paymentsService.declare(id)
+          : await paymentsService.confirm(id),
+      );
+      setConfirmMode(null);
+    } catch (cause: any) {
+      setActionError(cause?.message ?? "Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
 
-  const agreedAmount =
+  const isRequester =
+    assignment && entityId(assignment.requester) === user?.id;
+  const isProvider = assignment && entityId(assignment.provider) === user?.id;
+  const declared = Boolean(payment?.requesterDeclaredPaidAt);
+  const confirmed = payment?.status === "mutually_acknowledged";
+  const amount =
     payment?.agreedAmount ?? assignment?.agreedDetails?.compensationAmount ?? 0;
+  const isPaid = assignment?.agreedDetails?.compensationType === "paid";
 
   return (
-    <AppShell>
-      <TopAppBar
-        title="Payment Acknowledgment"
-        showBack
-        onBack={() => router.back()}
-        showHelp={false}
-      />
-
+    <AppShell
+      bottomEdge
+      header={{
+        title: "Payment acknowledgment",
+        onBack: () =>
+          router.canGoBack() ? router.back() : router.replace("/assignments"),
+      }}
+    >
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={colors.primary} size="large" />
-        </View>
+        <LoadingState label="Loading payment details…" mode="screen" />
       ) : error || !assignment ? (
-        <View style={styles.center}>
-          <Text style={[styles.errorText, { color: colors.error }]}>{error ?? 'Assignment not found'}</Text>
-          <TouchableOpacity onPress={loadData} style={styles.retryBtn}>
-            <Text style={[styles.retryText, { color: colors.primary }]}>Retry</Text>
-          </TouchableOpacity>
+        <View style={styles.stateWrap}>
+          <EmptyState
+            icon="error"
+            title="Payment details unavailable"
+            description={error || "Assignment not found."}
+            action="Try again"
+            onAction={load}
+          />
+        </View>
+      ) : !isPaid ? (
+        <View style={styles.stateWrap}>
+          <EmptyState
+            icon="volunteer_activism"
+            title="Volunteer assignment"
+            description="This volunteer assignment does not require payment acknowledgment."
+          />
         </View>
       ) : (
-        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-          {/* Mutual Progress Pipeline */}
-          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <View style={styles.phaseHeader}>
-              <Text style={[styles.phaseTitle, { color: colors.onSurfaceVariant }]}>
-                Mutual Acknowledgment Phase
-              </Text>
-              <Text style={[styles.phaseStep, { color: colors.primary }]}>
-                {isConfirmed ? 'Step 2 of 2 (Complete)' : isDeclared ? 'Step 2 of 2' : 'Step 1 of 2'}
-              </Text>
-            </View>
+        <ScrollView
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+        >
+          <Card style={styles.taskCard}>
+            <Badge label="Paid assignment" icon="payments" variant="paid" />
+            <Text style={[styles.title, { color: colors.onSurface }]}>
+              {titleFor(assignment)}
+            </Text>
+            <Text style={[styles.amount, { color: colors.primary }]}>
+              PHP {Number(amount).toLocaleString()}
+            </Text>
+            <Text style={[styles.caption, { color: colors.onSurfaceVariant }]}>
+              Agreed direct compensation · no platform payment processing
+            </Text>
+          </Card>
 
-            <View style={[styles.progressBarTrack, { backgroundColor: colors.surfaceSecondary }]}>
+          <InlineBanner
+            tone="warning"
+            title="Direct payment only"
+            message="Make payment outside KayaConnect using your agreed method. The steps below record each party’s acknowledgment; they do not prove that money moved."
+          />
+
+          <Text
+            style={[styles.sectionLabel, { color: colors.onSurfaceVariant }]}
+          >
+            ACKNOWLEDGMENT STATUS
+          </Text>
+
+          <Card style={styles.stepCard}>
+            <View style={styles.stepRow}>
               <View
                 style={[
-                  styles.progressBarFill,
+                  styles.stepIcon,
                   {
-                    backgroundColor: colors.primaryContainer,
-                    width: isConfirmed ? '100%' : isDeclared ? '50%' : '10%',
+                    backgroundColor: declared
+                      ? colors.volunteerBg
+                      : colors.surfaceSecondary,
                   },
                 ]}
+              >
+                <Icon
+                  name={declared ? "check" : "looks_one"}
+                  size={18}
+                  color={declared ? colors.volunteerText : colors.outline}
+                />
+              </View>
+              <View style={styles.stepCopy}>
+                <Text style={[styles.stepTitle, { color: colors.onSurface }]}>
+                  Requester declares payment
+                </Text>
+                <Text
+                  style={[styles.stepText, { color: colors.onSurfaceVariant }]}
+                >
+                  {declared
+                    ? `Declared ${displayTime(payment?.requesterDeclaredPaidAt)}`
+                    : "Waiting for the requester to record payment sent."}
+                </Text>
+              </View>
+              <Badge
+                label={declared ? "Done" : "Pending"}
+                variant={declared ? "volunteer" : "neutral"}
               />
             </View>
+            {!declared && isRequester ? (
+              <Button
+                title="Declare payment sent"
+                leftIcon="payments"
+                loading={saving}
+                onPress={declare}
+              />
+            ) : null}
+          </Card>
 
-            <View style={styles.pipelineLabels}>
-              <View style={styles.pipelineLabelItem}>
-                <Text style={{ fontSize: 13, color: isDeclared ? colors.volunteerText : colors.outline }}>
-                  {isDeclared ? '✓ Requester Sent' : '○ Requester Declares'}
-                </Text>
-              </View>
-              <View style={styles.pipelineLabelItem}>
-                <Text style={{ fontSize: 13, color: isConfirmed ? colors.volunteerText : colors.outline }}>
-                  {isConfirmed ? '✓ Provider Confirmed' : '○ Awaiting Provider'}
-                </Text>
-              </View>
-            </View>
-          </View>
-
-          {/* Campus Escrow Notice Banner */}
-          <View
-            style={[
-              styles.noticeCard,
-              { backgroundColor: colors.warningBg, borderColor: colors.border },
-            ]}
-          >
-            <Text style={[styles.noticeTitle, { color: colors.warningText }]}>
-              KayaConnect Campus Peer-to-Peer Escrow Notice
-            </Text>
-            <Text style={[styles.noticeText, { color: colors.onSurfaceVariant }]}>
-              KayaConnect does not directly process fiat or hold banking funds. Payments are made directly
-              peer-to-peer (GCash, Maya, or Cash handover) upon satisfactory task completion.
-            </Text>
-          </View>
-
-          {/* Task Reference Bento Card */}
-          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <View style={styles.badgeRow}>
-              <View style={[styles.badge, { backgroundColor: colors.paidBg }]}>
-                <Text style={[styles.badgeText, { color: colors.paidText }]}>MSU Campus Paid Task</Text>
-              </View>
-            </View>
-
-            <Text style={[styles.taskTitle, { color: colors.onSurface }]}>{oppTitle}</Text>
-
-            {/* Participants Bar */}
-            <View style={[styles.counterpartsBox, { backgroundColor: colors.surfaceSecondary, borderColor: colors.border }]}>
-              <View style={styles.counterpartItem}>
-                <Text style={[styles.roleTag, { color: colors.outline }]}>REQUESTER</Text>
-                <Text style={[styles.counterpartName, { color: colors.onSurface }]} numberOfLines={1}>
-                  {getUserName(assignment.requester, 'Requester')}
-                </Text>
-              </View>
-              <View style={[styles.dividerVertical, { backgroundColor: colors.border }]} />
-              <View style={styles.counterpartItem}>
-                <Text style={[styles.roleTag, { color: colors.outline }]}>PROVIDER</Text>
-                <Text style={[styles.counterpartName, { color: colors.onSurface }]} numberOfLines={1}>
-                  {getUserName(assignment.provider, 'Provider')}
-                </Text>
-              </View>
-            </View>
-
-            {/* Agreed Direct Compensation Hero */}
-            <View style={[styles.heroComp, { backgroundColor: colors.surfaceSecondary }]}>
-              <Text style={[styles.heroLabel, { color: colors.outline }]}>AGREED DIRECT COMPENSATION</Text>
-              <Text style={[styles.heroValue, { color: colors.primaryContainer }]}>
-                ₱{Number(agreedAmount).toLocaleString()} <Text style={{ fontSize: 16 }}>PHP</Text>
-              </Text>
-              <View style={[styles.pillBadge, { backgroundColor: colors.volunteerBg }]}>
-                <Text style={[styles.pillBadgeText, { color: colors.volunteerText }]}>
-                  0% Platform Fee • 100% Peer Payout
-                </Text>
-              </View>
-            </View>
-          </View>
-
-          {/* 1. Requester Declaration Card */}
-          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <View style={styles.cardHeaderRow}>
-              <Text style={[styles.sectionTitle, { color: colors.onSurface }]}>1. Requester Declaration</Text>
-              {isDeclared ? (
-                <View style={[styles.statusBadge, { backgroundColor: colors.volunteerBg }]}>
-                  <Text style={[styles.statusBadgeText, { color: colors.volunteerText }]}>Payment Sent ✓</Text>
-                </View>
-              ) : (
-                <View style={[styles.statusBadge, { backgroundColor: colors.warningBg }]}>
-                  <Text style={[styles.statusBadgeText, { color: colors.warningText }]}>Pending Declaration ⏳</Text>
-                </View>
-              )}
-            </View>
-
-            {isDeclared ? (
-              <View style={styles.metaRow}>
-                <Text style={[styles.metaLabel, { color: colors.outline }]}>Declared Timestamp:</Text>
-                <Text style={[styles.metaValue, { color: colors.onSurface }]}>
-                  {formatTime(payment?.requesterDeclaredPaidAt)}
-                </Text>
-              </View>
-            ) : isRequester ? (
-              <TouchableOpacity
-                style={[styles.primaryBtn, { backgroundColor: colors.primaryContainer }]}
-                onPress={handleDeclare}
-                disabled={actionLoading}
+          <Card style={styles.stepCard}>
+            <View style={styles.stepRow}>
+              <View
+                style={[
+                  styles.stepIcon,
+                  {
+                    backgroundColor: confirmed
+                      ? colors.volunteerBg
+                      : colors.surfaceSecondary,
+                  },
+                ]}
               >
-                {actionLoading ? (
-                  <ActivityIndicator color={colors.onPrimary} />
-                ) : (
-                  <Text style={[styles.primaryBtnText, { color: colors.onPrimary }]}>
-                    Declare Payment Sent
-                  </Text>
-                )}
-              </TouchableOpacity>
-            ) : (
-              <Text style={[styles.infoText, { color: colors.outline }]}>
-                Waiting for the requester to declare that payment was sent.
-              </Text>
-            )}
-          </View>
-
-          {/* 2. Provider Receipt Confirmation Card */}
-          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <View style={styles.cardHeaderRow}>
-              <Text style={[styles.sectionTitle, { color: colors.onSurface }]}>2. Provider Receipt Confirmation</Text>
-              {isConfirmed ? (
-                <View style={[styles.statusBadge, { backgroundColor: colors.volunteerBg }]}>
-                  <Text style={[styles.statusBadgeText, { color: colors.volunteerText }]}>Confirmed Received ✓</Text>
-                </View>
-              ) : isDeclared ? (
-                <View style={[styles.statusBadge, { backgroundColor: colors.warningBg }]}>
-                  <Text style={[styles.statusBadgeText, { color: colors.warningText }]}>Awaiting Receipt ⏳</Text>
-                </View>
-              ) : (
-                <View style={[styles.statusBadge, { backgroundColor: colors.surfaceSecondary }]}>
-                  <Text style={[styles.statusBadgeText, { color: colors.outline }]}>Locked</Text>
-                </View>
-              )}
+                <Icon
+                  name={confirmed ? "check" : "looks_two"}
+                  size={18}
+                  color={confirmed ? colors.volunteerText : colors.outline}
+                />
+              </View>
+              <View style={styles.stepCopy}>
+                <Text style={[styles.stepTitle, { color: colors.onSurface }]}>
+                  Provider confirms receipt
+                </Text>
+                <Text
+                  style={[styles.stepText, { color: colors.onSurfaceVariant }]}
+                >
+                  {confirmed
+                    ? `Confirmed ${displayTime(payment?.providerConfirmedReceivedAt)}`
+                    : declared
+                      ? "Check the agreed payment method before confirming."
+                      : "Available after the requester declares payment."}
+                </Text>
+              </View>
+              <Badge
+                label={
+                  confirmed ? "Confirmed" : declared ? "Action needed" : "Locked"
+                }
+                variant={
+                  confirmed ? "volunteer" : declared ? "paid" : "neutral"
+                }
+              />
             </View>
+            {declared && !confirmed && isProvider ? (
+              <Button
+                title="Confirm payment received"
+                leftIcon="verified"
+                loading={saving}
+                onPress={confirm}
+              />
+            ) : null}
+          </Card>
 
-            {isConfirmed ? (
-              <View style={styles.metaRow}>
-                <Text style={[styles.metaLabel, { color: colors.outline }]}>Confirmed Timestamp:</Text>
-                <Text style={[styles.metaValue, { color: colors.onSurface }]}>
-                  {formatTime(payment?.providerConfirmedReceivedAt)}
-                </Text>
-              </View>
-            ) : isDeclared && isProvider ? (
-              <View style={styles.actionColumn}>
-                <Text style={[styles.infoText, { color: colors.onSurfaceVariant, marginBottom: 8 }]}>
-                  Please check your GCash or bank wallet balance before confirming receipt of funds.
-                </Text>
-                <TouchableOpacity
-                  style={[styles.primaryBtn, { backgroundColor: colors.volunteerText }]}
-                  onPress={handleConfirm}
-                  disabled={actionLoading}
-                >
-                  {actionLoading ? (
-                    <ActivityIndicator color={colors.onPrimary} />
-                  ) : (
-                    <Text style={[styles.primaryBtnText, { color: colors.onPrimary }]}>
-                      Confirm Payment Received ✓
-                    </Text>
-                  )}
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.outlineBtn, { borderColor: colors.error }]}
-                  onPress={() =>
-                    router.push({
-                      pathname: '/reports/create' as any,
-                      params: {
-                        targetType: 'user',
-                        targetId: getUserId(assignment.requester),
-                        category: 'fraud',
-                      },
-                    })
-                  }
-                >
-                  <Text style={[styles.outlineBtnText, { color: colors.error }]}>
-                    Dispute / Did Not Receive Payment
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <Text style={[styles.infoText, { color: colors.outline }]}>
-                {isDeclared
-                  ? 'Waiting for the provider to confirm receipt in their wallet.'
-                  : 'Activates once the requester declares payment disbursed.'}
-              </Text>
-            )}
-          </View>
-
-          {/* End-to-end audit note */}
-          <View style={styles.footerNote}>
-            <Text style={[styles.footerNoteText, { color: colors.outline }]}>
-              Payment activity is recorded in your assignment history
-            </Text>
-          </View>
+          {confirmed ? (
+            <InlineBanner
+              tone="success"
+              icon="verified"
+              title="Payment mutually acknowledged"
+              message="Both parties have recorded their payment acknowledgment."
+            />
+          ) : null}
         </ScrollView>
       )}
+
+      <ConfirmSheet
+        visible={Boolean(confirmMode)}
+        title={
+          confirmMode === "declare"
+            ? "Declare payment sent?"
+            : "Confirm payment received?"
+        }
+        message={
+          confirmMode === "declare"
+            ? `Confirm that you sent PHP ${Number(amount).toLocaleString()} directly to the provider. KayaConnect does not process or verify the transfer.`
+            : `Confirm that you received PHP ${Number(amount).toLocaleString()}. This records your acknowledgment only.`
+        }
+        confirmLabel={
+          confirmMode === "declare" ? "Declare sent" : "Confirm receipt"
+        }
+        loading={saving}
+        error={actionError}
+        onConfirm={runConfirmedPaymentAction}
+        onClose={() => {
+          if (!saving) {
+            setConfirmMode(null);
+            setActionError("");
+          }
+        }}
+      />
     </AppShell>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.xl },
-  scroll: { padding: Spacing.lg, gap: Spacing.md },
-  card: {
-    borderRadius: BorderRadius.lg,
-    borderWidth: 1,
-    padding: Spacing.lg,
-    gap: Spacing.sm,
+  stateWrap: {
+    padding: Spacing.gutter,
   },
-  phaseHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 4,
+  content: {
+    gap: Spacing.md,
+    padding: Spacing.gutter,
+    paddingBottom: Spacing.xl,
   },
-  phaseTitle: { fontSize: 13, fontWeight: '600' },
-  phaseStep: { fontSize: 12, fontWeight: '700' },
-  progressBarTrack: {
-    height: 6,
-    borderRadius: 3,
-    overflow: 'hidden',
-    width: '100%',
+  taskCard: { gap: Spacing.sm },
+  title: { fontSize: 20, fontWeight: "800", lineHeight: 27 },
+  amount: { fontSize: 28, fontWeight: "800", letterSpacing: -0.5 },
+  caption: { fontSize: 13, lineHeight: 19 },
+  sectionLabel: {
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 0.8,
+    marginLeft: Spacing.xs,
   },
-  progressBarFill: {
-    height: '100%',
-    borderRadius: 3,
+  stepCard: { gap: Spacing.md },
+  stepRow: { alignItems: "flex-start", flexDirection: "row", gap: Spacing.sm },
+  stepIcon: {
+    alignItems: "center",
+    borderRadius: 18,
+    height: 36,
+    justifyContent: "center",
+    width: 36,
   },
-  pipelineLabels: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 6,
-  },
-  pipelineLabelItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  noticeCard: {
-    borderRadius: BorderRadius.lg,
-    borderWidth: 1,
-    padding: Spacing.md,
-    gap: 4,
-  },
-  noticeTitle: { fontSize: 13, fontWeight: '700' },
-  noticeText: { fontSize: 12, lineHeight: 17 },
-  badgeRow: { flexDirection: 'row' },
-  badge: {
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 2,
-    borderRadius: BorderRadius.sm,
-  },
-  badgeText: { fontSize: 11, fontWeight: '700' },
-  taskTitle: { fontSize: 16, fontWeight: '700', lineHeight: 22 },
-  counterpartsBox: {
-    flexDirection: 'row',
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    padding: Spacing.sm,
-  },
-  counterpartItem: { flex: 1, gap: 2 },
-  roleTag: { fontSize: 9, fontWeight: '700' },
-  counterpartName: { fontSize: 13, fontWeight: '600' },
-  dividerVertical: { width: 1, marginHorizontal: Spacing.sm },
-  heroComp: {
-    borderRadius: BorderRadius.md,
-    padding: Spacing.md,
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 4,
-  },
-  heroLabel: { fontSize: 10, fontWeight: '700', letterSpacing: 0.5 },
-  heroValue: { fontSize: 24, fontWeight: '800' },
-  pillBadge: {
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 3,
-    borderRadius: BorderRadius.full,
-  },
-  pillBadgeText: { fontSize: 11, fontWeight: '700' },
-  cardHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  sectionTitle: { fontSize: 14, fontWeight: '700' },
-  statusBadge: {
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 3,
-    borderRadius: BorderRadius.full,
-  },
-  statusBadgeText: { fontSize: 10, fontWeight: '700' },
-  metaRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 },
-  metaLabel: { fontSize: 12 },
-  metaValue: { fontSize: 12, fontWeight: '600' },
-  infoText: { fontSize: 12, fontStyle: 'italic', lineHeight: 16 },
-  actionColumn: { gap: Spacing.sm, marginTop: 4 },
-  primaryBtn: {
-    height: 44,
-    borderRadius: BorderRadius.lg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.lg,
-  },
-  primaryBtnText: { fontSize: 14, fontWeight: '700' },
-  outlineBtn: {
-    height: 40,
-    borderRadius: BorderRadius.lg,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.md,
-  },
-  outlineBtnText: { fontSize: 12, fontWeight: '600' },
-  footerNote: { alignItems: 'center', paddingVertical: Spacing.sm },
-  footerNoteText: { fontSize: 11 },
-  errorText: { fontSize: 14, textAlign: 'center', marginBottom: Spacing.sm },
-  retryBtn: { paddingVertical: Spacing.sm, paddingHorizontal: Spacing.lg },
-  retryText: { fontSize: 14, fontWeight: '600' },
+  stepCopy: { flex: 1, gap: 3, minWidth: 0 },
+  stepTitle: { fontSize: 14, fontWeight: "800" },
+  stepText: { fontSize: 13, lineHeight: 19 },
 });
-
