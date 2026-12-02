@@ -37,16 +37,29 @@ export class ReviewsService {
     return rv;
   }
 
-  listForUser(userId: string, q: { page: number; limit: number }) {
-    const { skip, limit } = paginate(q);
+  async mineForAssignment(assignmentId: string, uid: string) {
+    await this.assignments.load(assignmentId, uid);
     return this.reviews
-      .find({ reviewee: userId, moderationStatus: 'visible' })
-      .populate('reviewer', 'fullName')
-      .select('rating comment createdAt reviewer')
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit)
+      .findOne({ assignment: assignmentId, reviewer: uid })
+      .select('rating comment createdAt moderationStatus')
       .lean();
+  }
+
+  async listForUser(userId: string, q: { page: number; limit: number }) {
+    const { skip, limit } = paginate(q);
+    const filter = { reviewee: userId, moderationStatus: 'visible' };
+    const [items, total] = await Promise.all([
+      this.reviews
+        .find(filter)
+        .populate('reviewer', 'fullName')
+        .select('rating comment createdAt reviewer')
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      this.reviews.countDocuments(filter),
+    ]);
+    return { items, total, page: q.page, limit: q.limit };
   }
 
   async summary(userId: string) {
@@ -62,8 +75,8 @@ export class ReviewsService {
       },
     ]);
     return {
-      average: r ? Math.round(r.average * 10) / 10 : null,
-      count: r?.count ?? 0,
+      averageRating: r ? Math.round(r.average * 10) / 10 : null,
+      totalReviews: r?.count ?? 0,
     };
   }
 }

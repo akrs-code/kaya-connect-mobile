@@ -3,11 +3,11 @@
  * @description Post-task review contracts and submission payloads.
  */
 
-import { Assignment } from './assignments.types';
+import { Assignment } from "./assignments.types";
 
 export interface CreateReviewDto {
   rating: number; // 1 to 5
-  comment?: string;
+  comment: string;
 }
 
 export interface Review {
@@ -16,8 +16,7 @@ export interface Review {
   reviewer: string | { _id: string; fullName: string };
   reviewee: string | { _id: string; fullName: string };
   rating: number;
-  comment?: string;
-  moderationStatus?: 'visible' | 'hidden';
+  comment: string;
+  moderationStatus?: "visible" | "hidden";
   createdAt: string;
 }
-

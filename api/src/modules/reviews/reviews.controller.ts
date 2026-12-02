@@ -1,4 +1,4 @@
-import { Body, Controller, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ObjectIdPipe } from '../../common/pipes/object-id.pipe';
@@ -11,6 +11,11 @@ import { ReviewsService } from './reviews.service';
 @ApiBearerAuth('access-token')
 export class ReviewsController {
   constructor(private svc: ReviewsService) {}
+  @Get(':id/reviews/mine')
+  mine(@Param('id', ObjectIdPipe) id: string, @CurrentUser('id') uid: string) {
+    return this.svc.mineForAssignment(id, uid);
+  }
+
   @Post(':id/reviews')
   create(
     @Param('id', ObjectIdPipe) id: string,

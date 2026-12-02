@@ -1,237 +1,354 @@
 /**
  * @file assignments/[id]/review.tsx
- * @description Screen 7.2 — Post-Task Mutual Review Modal.
- *
- * Why: Reviews preserve feedback linked to completed assignments.
- * Submits rating (1 to 5) and feedback comment (max 500 chars) to POST /assignments/:id/reviews.
- * Backend assigns the review to the counterpart automatically based on the caller's role.
+ * @description Post-task feedback. A member can submit one review for the other participant
+ * after an assignment is complete.
  */
 
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useState } from 'react';
+import { useLocalSearchParams, useRouter } from "expo-router";
+import React, { useCallback, useEffect, useState } from "react";
 import {
-  ActivityIndicator,
-  Alert,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
-  useColorScheme,
   View,
-} from 'react-native';
-import { assignmentsService } from '@/api/services/assignments.service';
-import { reviewsService } from '@/api/services/reviews.service';
-import { Assignment } from '@/api/types';
-import { useAuth } from '@/context/auth-context';
-import { AppShell, TopAppBar } from '@/components/ui';
-import { BorderRadius, Colors, Spacing } from '@/constants/theme';
+} from "react-native";
+import { assignmentsService } from "@/api/services/assignments.service";
+import { reviewsService } from "@/api/services/reviews.service";
+import { Assignment, Review } from "@/api/types";
+import {
+  AppShell,
+  Avatar,
+  Button,
+  Card,
+  EmptyState,
+  Icon,
+  InlineBanner,
+  LoadingState,
+  Textarea,
+} from "@/components/ui";
+import { BorderRadius, Spacing, TouchTarget } from "@/constants/theme";
+import { useAuth } from "@/context/auth-context";
+import { useTheme } from "@/hooks/use-theme";
 
-export default function ReviewModalScreen() {
+const ratingCopy: Record<number, string> = {
+  1: "Poor",
+  2: "Needs improvement",
+  3: "Okay",
+  4: "Good",
+  5: "Excellent",
+};
+
+/**
+ * Allows a participant to submit or view their post-task star rating and feedback.
+ */
+export default function ReviewScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
-  const { user } = useAuth();
   const router = useRouter();
-
+  const { user } = useAuth();
+  const colors = useTheme();
   const [assignment, setAssignment] = useState<Assignment | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
+  const [comment, setComment] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [rating, setRating] = useState(5);
+  const [submittedReview, setSubmittedReview] = useState<Review | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
 
-  const [rating, setRating] = useState<number>(5);
-  const [comment, setComment] = useState<string>('');
+  const returnToAssignments = useCallback(() => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/assignments");
+  }, [router]);
 
   const loadData = useCallback(async () => {
-    if (!id) return;
+    if (!id) {
+      setError("This review is missing its task details.");
+      setLoading(false);
+      return;
+    }
+
     try {
       setLoading(true);
       setError(null);
-      const data = await assignmentsService.getOne(id);
-      setAssignment(data);
-    } catch (err: any) {
-      setError(err?.message ?? 'Failed to load assignment details for review');
+      const [task, existingReview] = await Promise.all([
+        assignmentsService.getOne(id),
+        reviewsService.mineForAssignment(id),
+      ]);
+      setAssignment(task);
+      setSubmittedReview(existingReview);
+      if (existingReview) {
+        setRating(existingReview.rating);
+        setComment(existingReview.comment ?? "");
+      }
+    } catch (loadError: any) {
+      setError(
+        loadError?.message ?? "We could not load this review. Try again.",
+      );
     } finally {
       setLoading(false);
     }
   }, [id]);
 
   useEffect(() => {
-    loadData();
+    void Promise.resolve().then(() => loadData());
   }, [loadData]);
 
-  const currentUserId = user?.id ?? '';
   const isRequester = assignment
-    ? (typeof assignment.requester === 'object'
-        ? (assignment.requester as any)?._id || (assignment.requester as any)?.id
-        : assignment.requester) === currentUserId
+    ? (typeof assignment.requester === "object"
+        ? ((assignment.requester as any)?._id ??
+          (assignment.requester as any)?.id)
+        : assignment.requester) === user?.id
     : false;
-
-  const counterpartRole = isRequester ? 'Provider' : 'Requester';
-  const counterpartName = assignment
-    ? isRequester
-      ? typeof assignment.provider === 'object' && (assignment.provider as any)?.fullName
-        ? (assignment.provider as any).fullName
-        : 'Provider'
-      : typeof assignment.requester === 'object' && (assignment.requester as any)?.fullName
-      ? (assignment.requester as any).fullName
-      : 'Requester'
-    : 'Counterpart';
+  const counterpart = isRequester
+    ? assignment?.provider
+    : assignment?.requester;
+  const counterpartName =
+    typeof counterpart === "object" && counterpart?.fullName
+      ? counterpart.fullName
+      : isRequester
+        ? "Provider"
+        : "Requester";
+  const taskTitle =
+    typeof assignment?.opportunity === "object" && assignment.opportunity
+      ? (assignment.opportunity.title ?? "Task assignment")
+      : "Task assignment";
 
   const handleSubmit = async () => {
-    if (!id) return;
-    if (rating < 1 || rating > 5) {
-      Alert.alert('Invalid Rating', 'Please select a rating between 1 and 5 stars.');
+    if (!id || submitting) return;
+    setSubmitError("");
+    if (!comment.trim()) {
+      setSubmitError("Please include a short comment with your star rating.");
       return;
     }
-
     try {
       setSubmitting(true);
-      await reviewsService.create(id, {
+      const createdReview = await reviewsService.create(id, {
         rating,
-        comment: comment.trim() || undefined,
+        comment: comment.trim(),
       });
-      Alert.alert('Review Submitted', 'Thank you for keeping the MSU campus community accountable!', [
-        { text: 'Done', onPress: () => router.back() },
-      ]);
-    } catch (err: any) {
-      Alert.alert('Submission Failed', err?.message ?? 'Failed to submit review.');
+      setSubmittedReview(createdReview);
+    } catch (submitErr: any) {
+      setSubmitError(
+        submitErr?.message ?? "Could not submit review. Try again in a moment.",
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <AppShell>
-      <TopAppBar
-        title="Rate Your Experience"
-        showBack
-        onBack={() => router.back()}
-        showHelp={false}
-      />
-
+    <AppShell
+      keyboardAvoiding
+      bottomEdge
+      header={{
+        title: "Rate your experience",
+        showBack: true,
+        onBack: returnToAssignments,
+      }}
+    >
       {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={colors.primary} size="large" />
-        </View>
+        <LoadingState label="Loading review details…" />
       ) : error || !assignment ? (
-        <View style={styles.center}>
-          <Text style={[styles.errorText, { color: colors.error }]}>{error ?? 'Assignment not found'}</Text>
-          <TouchableOpacity onPress={loadData} style={styles.retryBtn}>
-            <Text style={[styles.retryText, { color: colors.primary }]}>Retry</Text>
-          </TouchableOpacity>
+        <View style={styles.stateWrap}>
+          <EmptyState
+            icon="error"
+            title="Unable to load review"
+            description={error ?? "Task not found."}
+            action="Try again"
+            onAction={loadData}
+          />
         </View>
       ) : (
-        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-          {/* Header context */}
-          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Text style={[styles.taskLabel, { color: colors.outline }]}>COMPLETED TASK</Text>
-            <Text style={[styles.taskTitle, { color: colors.onSurface }]}>
-              {typeof assignment.opportunity === 'object' && assignment.opportunity
-                ? assignment.opportunity.title ?? 'Task Assignment'
-                : 'Task Assignment'}
+        <ScrollView
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          <Card style={styles.taskCard}>
+            <Text
+              style={[styles.taskTitle, { color: colors.onSurface }]}
+              numberOfLines={2}
+            >
+              {taskTitle}
             </Text>
-
-            <View style={[styles.counterpartBox, { backgroundColor: colors.surfaceSecondary }]}>
-              <View style={[styles.avatar, { backgroundColor: colors.primaryContainer }]}>
-                <Text style={[styles.avatarText, { color: colors.onPrimary }]}>
-                  {counterpartName.slice(0, 2).toUpperCase()}
-                </Text>
-              </View>
-              <View style={styles.counterpartInfo}>
-                <View style={styles.nameRow}>
-                  <Text style={[styles.counterpartName, { color: colors.onSurface }]} numberOfLines={1}>
-                    {counterpartName}
-                  </Text>
-                  <View style={[styles.roleBadge, { backgroundColor: colors.paidBg }]}>
-                    <Text style={[styles.roleBadgeText, { color: colors.paidText }]}>{counterpartRole}</Text>
-                  </View>
-                </View>
-                <Text style={[styles.counterpartSub, { color: colors.outline }]}>Reviewing your task counterpart</Text>
-              </View>
-            </View>
-          </View>
-
-          {/* Interactive Star Rating */}
-          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, alignItems: 'center' }]}>
-            <Text style={[styles.starHeading, { color: colors.outline }]}>OVERALL RATING</Text>
-            <View style={styles.starRow}>
-              {[1, 2, 3, 4, 5].map((star) => (
-                <TouchableOpacity
-                  key={star}
-                  onPress={() => setRating(star)}
-                  style={styles.starTouch}
-                  activeOpacity={0.7}
-                >
-                  <Text style={[styles.starIcon, { color: star <= rating ? '#FFB300' : colors.outlineVariant }]}>
-                    ★
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            <Text style={[styles.ratingLabel, { color: colors.onSurface }]}>
-              {rating === 5 && 'Excellent'}
-              {rating === 4 && 'Good'}
-              {rating === 3 && 'Okay'}
-              {rating === 2 && 'Needs improvement'}
-              {rating === 1 && 'Poor'}
-            </Text>
-          </View>
-
-          {/* Detailed Comments Textarea */}
-          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <View style={styles.commentHeader}>
-              <Text style={[styles.sectionTitle, { color: colors.onSurface }]}>
-                Comment (optional)
-              </Text>
-              <Text style={[styles.charCount, { color: colors.outline }]}>{comment.length}/500</Text>
-            </View>
-            <TextInput
+            <View
               style={[
-                styles.textarea,
-                {
-                  backgroundColor: colors.surfaceSecondary,
-                  borderColor: colors.border,
-                  color: colors.onSurface,
-                },
+                styles.counterpart,
+                { backgroundColor: colors.surfaceSecondary },
               ]}
-              placeholder="Share helpful feedback"
-              placeholderTextColor={colors.outline}
-              value={comment}
-              onChangeText={setComment}
-              maxLength={500}
-              multiline
-              numberOfLines={4}
-            />
-          </View>
-
-          {/* Action CTAs */}
-          <View style={styles.actionRow}>
-            <TouchableOpacity
-              style={[styles.primaryBtn, { backgroundColor: colors.primaryContainer }]}
-              onPress={handleSubmit}
-              disabled={submitting}
-              activeOpacity={0.8}
             >
-              {submitting ? (
-                <ActivityIndicator color={colors.onPrimary} />
-              ) : (
-                <Text style={[styles.primaryBtnText, { color: colors.onPrimary }]}>
-                  Submit review
+              <Avatar name={counterpartName} size={40} />
+              <View style={styles.counterpartCopy}>
+                <Text
+                  style={[styles.counterpartName, { color: colors.onSurface }]}
+                  numberOfLines={1}
+                >
+                  {counterpartName}
                 </Text>
-              )}
-            </TouchableOpacity>
+                <Text
+                  style={[
+                    styles.counterpartMeta,
+                    { color: colors.onSurfaceVariant },
+                  ]}
+                >
+                  Share feedback about your task counterpart
+                </Text>
+              </View>
+            </View>
+          </Card>
 
-            <TouchableOpacity
-              style={[styles.skipBtn, { borderColor: colors.border }]}
-              onPress={() => router.back()}
-              disabled={submitting}
-            >
-              <Text style={[styles.skipBtnText, { color: colors.onSurfaceVariant }]}>
-                Skip for Now
-              </Text>
-            </TouchableOpacity>
-          </View>
+          {submittedReview ? (
+            <Card style={styles.submittedCard}>
+              <View style={styles.submittedHeader}>
+                <View
+                  style={[
+                    styles.statusIcon,
+                    { backgroundColor: colors.secondary },
+                  ]}
+                >
+                  <Icon name="check" size={18} color={colors.onSecondary} />
+                </View>
+                <View style={styles.submittedCopy}>
+                  <Text
+                    style={[styles.sectionTitle, { color: colors.onSurface }]}
+                  >
+                    Review submitted
+                  </Text>
+                  <Text
+                    style={[
+                      styles.supportingText,
+                      { color: colors.onSurfaceVariant },
+                    ]}
+                  >
+                    Your feedback is saved and cannot be edited.
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.savedRating}>
+                <Text
+                  style={[
+                    styles.savedRatingLabel,
+                    { color: colors.onSurfaceVariant },
+                  ]}
+                >
+                  Your rating
+                </Text>
+                <Text style={[styles.savedStars, { color: colors.rating }]}>
+                  {"★".repeat(submittedReview.rating)}
+                  {"☆".repeat(5 - submittedReview.rating)}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.savedComment,
+                  {
+                    backgroundColor: colors.surfaceSecondary,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.savedCommentText,
+                    { color: colors.onSurfaceVariant },
+                  ]}
+                >
+                  {submittedReview.comment}
+                </Text>
+              </View>
+              <Button
+                title="Back to task"
+                variant="outline"
+                onPress={returnToAssignments}
+              />
+            </Card>
+          ) : (
+            <>
+              <Card style={styles.formCard}>
+                <Text
+                  style={[styles.sectionTitle, { color: colors.onSurface }]}
+                >
+                  How was your experience?
+                </Text>
+                <View
+                  style={styles.ratingRow}
+                  accessibilityRole="radiogroup"
+                  accessibilityLabel="Rating"
+                >
+                  {[1, 2, 3, 4, 5].map((star) => {
+                    const selected = star <= rating;
+                    return (
+                      <TouchableOpacity
+                        key={star}
+                        accessibilityRole="radio"
+                        accessibilityLabel={`${star} star${star === 1 ? "" : "s"}`}
+                        accessibilityState={{ checked: star === rating }}
+                        activeOpacity={0.72}
+                        onPress={() => setRating(star)}
+                        style={styles.starButton}
+                      >
+                        <Text
+                          style={[
+                            styles.star,
+                            {
+                              color: selected
+                                ? colors.rating
+                                : colors.outlineVariant,
+                            },
+                          ]}
+                        >
+                          ★
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                <Text
+                  style={[
+                    styles.ratingCopy,
+                    { color: colors.onSurfaceVariant },
+                  ]}
+                >
+                  {ratingCopy[rating]}
+                </Text>
+              </Card>
+
+              <View style={styles.commentSection}>
+                <Textarea
+                  label="Comment"
+                  subLabel="Required"
+                  helperText="Share useful, respectful feedback."
+                  maxLength={500}
+                  onChangeText={(value) => {
+                    setSubmitError("");
+                    setComment(value.slice(0, 500));
+                  }}
+                  placeholder="What went well? What could be improved?"
+                  rows={4}
+                  value={comment}
+                />
+              </View>
+
+              {submitError ? (
+                <InlineBanner tone="error" message={submitError} />
+              ) : null}
+
+              <View style={styles.actions}>
+                <Button
+                  title="Submit review"
+                  loading={submitting}
+                  onPress={handleSubmit}
+                />
+                <Button
+                  title="Skip for now"
+                  variant="ghost"
+                  onPress={returnToAssignments}
+                  disabled={submitting}
+                />
+              </View>
+            </>
+          )}
         </ScrollView>
       )}
     </AppShell>
@@ -239,77 +356,69 @@ export default function ReviewModalScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.xl },
-  scroll: { padding: Spacing.lg, gap: Spacing.md },
-  card: {
-    borderRadius: BorderRadius.lg,
-    borderWidth: 1,
-    padding: Spacing.lg,
-    gap: Spacing.sm,
+  stateWrap: {
+    padding: Spacing.gutter,
   },
-  taskLabel: { fontSize: 10, fontWeight: '700', letterSpacing: 0.5 },
-  taskTitle: { fontSize: 16, fontWeight: '700', lineHeight: 22 },
-  counterpartBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: Spacing.sm,
-    borderRadius: BorderRadius.md,
-    gap: Spacing.sm,
-    marginTop: 4,
+  content: {
+    gap: Spacing.lg,
+    padding: Spacing.gutter,
+    paddingBottom: Spacing.xl,
   },
-  avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarText: { fontSize: 14, fontWeight: '700' },
-  counterpartInfo: { flex: 1, gap: 2 },
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
-  counterpartName: { fontSize: 14, fontWeight: '700' },
-  roleBadge: {
-    paddingHorizontal: Spacing.xs,
-    paddingVertical: 1,
+  taskCard: { gap: Spacing.md },
+  taskTitle: { fontSize: 17, fontWeight: "700", lineHeight: 24 },
+  counterpart: {
+    alignItems: "center",
     borderRadius: BorderRadius.sm,
+    flexDirection: "row",
+    gap: Spacing.sm,
+    padding: Spacing.sm,
   },
-  roleBadgeText: { fontSize: 9, fontWeight: '700' },
-  counterpartSub: { fontSize: 11 },
-  starHeading: { fontSize: 11, fontWeight: '700', letterSpacing: 0.5 },
-  starRow: { flexDirection: 'row', gap: Spacing.sm, marginVertical: Spacing.xs },
-  starTouch: { padding: 4 },
-  starIcon: { fontSize: 36 },
-  ratingLabel: { fontSize: 13, fontWeight: '600' },
-  sectionTitle: { fontSize: 14, fontWeight: '700' },
-  commentHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  charCount: { fontSize: 11 },
-  textarea: {
-    borderRadius: BorderRadius.md,
+  counterpartCopy: { flex: 1, gap: 2, minWidth: 0 },
+  counterpartName: { fontSize: 14, fontWeight: "700" },
+  counterpartMeta: { fontSize: 13, lineHeight: 18 },
+  formCard: {
+    alignItems: "center",
+    gap: Spacing.sm,
+    paddingVertical: Spacing.xl,
+  },
+  sectionTitle: { fontSize: 17, fontWeight: "700", lineHeight: 24 },
+  ratingRow: { flexDirection: "row", gap: Spacing.xs },
+  starButton: {
+    alignItems: "center",
+    height: TouchTarget.minSize,
+    justifyContent: "center",
+    width: TouchTarget.minSize,
+  },
+  star: { fontSize: 29, lineHeight: 34 },
+  ratingCopy: { fontSize: 14, fontWeight: "600", minHeight: 20 },
+  commentSection: { paddingHorizontal: Spacing.xs },
+  actions: { gap: Spacing.sm, paddingBottom: Spacing.lg },
+  submittedCard: { gap: Spacing.lg },
+  submittedHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: Spacing.sm,
+  },
+  statusIcon: {
+    alignItems: "center",
+    borderRadius: BorderRadius.full,
+    height: 36,
+    justifyContent: "center",
+    width: 36,
+  },
+  submittedCopy: { flex: 1, gap: 2 },
+  supportingText: { fontSize: 13, lineHeight: 19 },
+  savedRating: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+  savedRatingLabel: { fontSize: 14, fontWeight: "600" },
+  savedStars: { fontSize: 20, letterSpacing: 1 },
+  savedComment: {
+    borderRadius: BorderRadius.sm,
     borderWidth: 1,
     padding: Spacing.md,
-    fontSize: 13,
-    minHeight: 80,
-    textAlignVertical: 'top',
   },
-  actionRow: { gap: Spacing.sm, paddingBottom: Spacing.xl },
-  primaryBtn: {
-    height: 48,
-    borderRadius: BorderRadius.lg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  primaryBtnText: { fontSize: 14, fontWeight: '700' },
-  skipBtn: {
-    height: 40,
-    borderRadius: BorderRadius.lg,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  skipBtnText: { fontSize: 13, fontWeight: '600' },
-  errorText: { fontSize: 14, textAlign: 'center', marginBottom: Spacing.sm },
-  retryBtn: { paddingVertical: Spacing.sm, paddingHorizontal: Spacing.lg },
-  retryText: { fontSize: 14, fontWeight: '600' },
+  savedCommentText: { fontSize: 14, lineHeight: 21 },
 });
-
