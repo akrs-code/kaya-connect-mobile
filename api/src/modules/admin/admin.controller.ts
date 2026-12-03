@@ -13,16 +13,16 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { ObjectIdPipe } from '../../common/pipes/object-id.pipe';
 import { ZodPipe } from '../../common/pipes/zod.pipe';
 import {
-  categoryCreateSchema,
-  categoryUpdateSchema,
   adminAssignmentsQuery,
   auditEventsQuery,
   adminOpportunitiesQuery,
   adminReviewsQuery,
   appealDecisionSchema,
+  dashboardRecentQuery,
   moderationReasonSchema,
   pageQuery,
   reportsQuery,
+  reportDecisionSchema,
   resolveSchema,
 } from './admin.dto';
 import { AdminService } from './admin.service';
@@ -39,6 +39,35 @@ export class AdminController {
     return this.s.listReports(q);
   }
 
+  @Get('work-summary')
+  workSummary() {
+    return this.s.workSummary();
+  }
+
+  @Get('dashboard')
+  dashboard() {
+    return this.s.dashboard();
+  }
+
+  @Get('dashboard/recent')
+  recentDashboardItems(@Query(new ZodPipe(dashboardRecentQuery)) q: any) {
+    return this.s.recentDashboardItems(q.type, q.page);
+  }
+
+  @Get('reports/:id')
+  reportDetail(@Param('id', ObjectIdPipe) id: string) {
+    return this.s.getReportDetail(id);
+  }
+
+  @Post('reports/:id/decision')
+  decideReport(
+    @Param('id', ObjectIdPipe) id: string,
+    @CurrentUser('id') uid: string,
+    @Body(new ZodPipe(reportDecisionSchema)) b: any,
+  ) {
+    return this.s.decideReport(id, uid, b);
+  }
+
   @Get('users/:id/moderation')
   userModeration(@Param('id', ObjectIdPipe) id: string) {
     return this.s.getUserModerationDetails(id);
@@ -52,6 +81,11 @@ export class AdminController {
   @Get('assignments')
   assignments(@Query(new ZodPipe(adminAssignmentsQuery)) q: any) {
     return this.s.listAssignments(q);
+  }
+
+  @Get('assignments/:id')
+  assignmentDetail(@Param('id', ObjectIdPipe) id: string) {
+    return this.s.getAssignmentDetail(id);
   }
 
   @Get('reviews')
@@ -125,28 +159,6 @@ export class AdminController {
     @Body(new ZodPipe(appealDecisionSchema)) b: any,
   ) {
     return this.s.decideAppeal(id, uid, b);
-  }
-
-  @Post('categories')
-  createCategory(
-    @CurrentUser('id') uid: string,
-    @Body(new ZodPipe(categoryCreateSchema)) b: { name: string },
-  ) {
-    return this.s.createCategory(uid, b.name);
-  }
-
-  @Get('categories')
-  categories() {
-    return this.s.listCategories();
-  }
-
-  @Patch('categories/:id')
-  updateCategory(
-    @Param('id', ObjectIdPipe) id: string,
-    @CurrentUser('id') uid: string,
-    @Body(new ZodPipe(categoryUpdateSchema)) b: any,
-  ) {
-    return this.s.updateCategory(uid, id, b);
   }
 
   @Get('audit-events')

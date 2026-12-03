@@ -24,6 +24,7 @@ export const ReportSchema = new Schema(
     reviewNote: String,
     resolvedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     resolutionNote: String,
+    retentionHold: { type: Boolean, default: false },
   },
   { timestamps: true },
 );

@@ -2,6 +2,7 @@ import {
   appealDecisionSchema,
   moderationReasonSchema,
   resolveSchema,
+  reportDecisionSchema,
 } from '../../src/modules/admin/admin.dto';
 
 describe('admin moderation request validation', () => {
@@ -40,5 +41,27 @@ describe('admin moderation request validation', () => {
     expect(
       appealDecisionSchema.safeParse({ decision: 'reinstate' }).success,
     ).toBe(false);
+  });
+
+  it('requires a member-facing reason for sanctions', () => {
+    expect(
+      reportDecisionSchema.safeParse({
+        action: 'remove_listing',
+        note: 'Verified violation',
+      }).success,
+    ).toBe(false);
+    expect(
+      reportDecisionSchema.safeParse({
+        action: 'suspend_user',
+        note: 'Verified violation',
+        publicReason: 'This account violated the policy',
+      }).success,
+    ).toBe(true);
+    expect(
+      reportDecisionSchema.safeParse({
+        action: 'dismiss',
+        note: 'No violation found',
+      }).success,
+    ).toBe(true);
   });
 });

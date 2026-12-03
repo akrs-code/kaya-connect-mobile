@@ -6,8 +6,8 @@
  * or Honor Code violations. Validated against the database and routed to student moderators.
  */
 
-import { client } from '../core/client';
-import { CreateReportDto, Report } from '../types';
+import { client } from "../core/client";
+import { CreateReportDto, Report } from "../types";
 
 export const reportsService = {
   /**
@@ -15,7 +15,6 @@ export const reportsService = {
    * @param data Report target, category, and descriptive details
    */
   async create(data: CreateReportDto): Promise<Report> {
-    return client.post<Report>('/reports', data);
+    return client.post<Report>("/reports", data);
   },
 };
-
