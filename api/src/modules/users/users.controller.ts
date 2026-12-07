@@ -27,6 +27,7 @@ import {
   cloudinaryAssetSchema,
   cloudinaryPortfolioSchema,
   portfolioSchema,
+  portfolioLinkSchema,
   profileSchema,
   updateMeSchema,
   pushTokenSchema,
@@ -146,6 +147,14 @@ export class UsersController {
     return this.svc.saveCloudinaryPortfolio(uid, b);
   }
 
+  @Post('me/portfolio/link')
+  addPortfolioLink(
+    @CurrentUser('id') uid: string,
+    @Body(new ZodPipe(portfolioLinkSchema)) b: any,
+  ) {
+    return this.svc.addPortfolioLink(uid, b);
+  }
+
   @Delete('me/portfolio/:id')
   @HttpCode(204)
   async removePortfolio(
@@ -170,5 +179,10 @@ export class UsersController {
 
   @Get(':id/history') history(@Param('id', ObjectIdPipe) id: string) {
     return this.assignments.historyFor(id);
+  }
+
+  @Get(':id/completed-count')
+  completedCount(@Param('id', ObjectIdPipe) id: string) {
+    return this.assignments.completedProviderCount(id);
   }
 }

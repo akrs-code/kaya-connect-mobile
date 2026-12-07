@@ -54,7 +54,10 @@ export class AssignmentsService {
     await assignment.populate('opportunity', 'title');
     await assignment.populate('requester provider', 'fullName avatarUrl');
     const conversation: any = await this.conversations
-      .findOne({ assignment: id, participants: uid })
+      .findOne({
+        participants: uid,
+        $or: [{ assignment: id }, { application: assignment.application }],
+      })
       .select('_id')
       .lean();
     return {
@@ -332,5 +335,14 @@ export class AssignmentsService {
       role: a.provider.toString() === userId ? 'provider' : 'requester',
       completedAt: a.requesterConfirmedCompleteAt,
     }));
+  }
+
+  async completedProviderCount(userId: string) {
+    return {
+      count: await this.assignments.countDocuments({
+        provider: userId,
+        status: 'completed',
+      }),
+    };
   }
 }

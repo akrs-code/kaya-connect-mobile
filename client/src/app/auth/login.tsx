@@ -140,7 +140,7 @@ export default function LoginScreen() {
           ) : null}
 
           <Button
-            title="Log In"
+            title={loading ? "Signing in…" : "Log In"}
             rightIcon="arrow_forward"
             loading={loading}
             onPress={handleLogin}

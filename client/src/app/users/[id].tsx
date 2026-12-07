@@ -6,7 +6,6 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
-import { conversationsService } from "@/api/services/conversations.service";
 import { usersService } from "@/api/services/users.service";
 import { PublicProfile, Review } from "@/api/types";
 import {
@@ -38,7 +37,6 @@ export default function PublicProfileScreen() {
   const [reviews, setReviews] = useState<Review[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [messaging, setMessaging] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const loadProfile = useCallback(async () => {
@@ -68,23 +66,6 @@ export default function PublicProfileScreen() {
   useEffect(() => {
     void Promise.resolve().then(() => loadProfile());
   }, [loadProfile]);
-
-  const handleMessage = async () => {
-    if (!profile) return;
-    if (!isAuthenticated) {
-      router.push("/auth/login");
-      return;
-    }
-    try {
-      setMessaging(true);
-      const conversation = await conversationsService.startDirect(profile.id);
-      router.push(`/messages/${conversation._id}` as any);
-    } catch (messageError: any) {
-      setError(messageError?.message ?? "Could not start a conversation.");
-    } finally {
-      setMessaging(false);
-    }
-  };
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -153,15 +134,14 @@ export default function PublicProfileScreen() {
                   label="Skills"
                   value={profileSkills.length}
                 />
+                <MetricTile
+                  icon="task_alt"
+                  label="Work completed"
+                  value={profile.completedWorkCount ?? 0}
+                />
               </View>
               {profile.id !== user?.id ? (
                 <>
-                  <Button
-                    title="Message"
-                    leftIcon="chat"
-                    loading={messaging}
-                    onPress={handleMessage}
-                  />
                   <View style={styles.profileActions}>
                     <Button
                       title="Report user"
@@ -252,6 +232,7 @@ const styles = StyleSheet.create({
   },
   metrics: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: Spacing.xs,
     marginBottom: Spacing.md,
   },

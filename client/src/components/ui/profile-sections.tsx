@@ -5,7 +5,15 @@
  */
 
 import React from "react";
-import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Image,
+  Linking,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import type { PortfolioItem, Review } from "@/api/types";
 import { BorderRadius, Spacing, Typography } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
@@ -56,11 +64,25 @@ export function PortfolioSectionCard({
                 },
               ]}
             >
-              <Image
-                source={{ uri: item.imageUrl }}
-                accessibilityLabel={item.title}
-                style={styles.portfolioThumb}
-              />
+              {item.imageUrl ? (
+                <Image
+                  source={{ uri: item.imageUrl }}
+                  accessibilityLabel={item.title}
+                  style={styles.portfolioThumb}
+                />
+              ) : (
+                <TouchableOpacity
+                  accessibilityRole="link"
+                  accessibilityLabel="Open portfolio link"
+                  onPress={() => item.linkUrl && Linking.openURL(item.linkUrl)}
+                  style={[styles.portfolioThumb, styles.linkThumb]}
+                >
+                  <Icon name="link" size={28} color={colors.primary} />
+                  <Text style={[styles.linkText, { color: colors.primary }]}>
+                    Open link
+                  </Text>
+                </TouchableOpacity>
+              )}
               <View style={styles.portfolioMeta}>
                 <Text
                   style={[styles.portfolioTitle, { color: colors.onSurface }]}
@@ -201,6 +223,8 @@ const styles = StyleSheet.create({
     gap: 2,
     padding: Spacing.sm,
   },
+  linkThumb: { alignItems: "center", justifyContent: "center", gap: 4 },
+  linkText: { fontSize: 12, fontWeight: "700" },
   portfolioTitle: {
     ...Typography.label,
   },

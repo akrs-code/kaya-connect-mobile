@@ -1,4 +1,5 @@
 import { Platform } from "react-native";
+import { File } from "expo-file-system";
 
 const extensions = {
   "image/jpeg": "jpg",
@@ -81,6 +82,15 @@ export async function appendUploadFile(
     const mime = resolveUploadMimeType(asset.mimeType, asset.fileName, asset.uri);
     if (!mime) throw new Error("Choose a JPEG, PNG, WebP, or PDF file.");
     const name = uploadFileName(asset.fileName || fileNameFromUri(asset.uri), mime);
+    try {
+      const nativeFile = new File(asset.uri);
+      if (nativeFile.size > 0) {
+        form.append(field, nativeFile as unknown as Blob);
+        return;
+      }
+    } catch {
+      // Fall back to React Native's URI-backed multipart part below.
+    }
     // React Native accepts this native part shape. The DOM declaration only lists Blob/string.
     form.append(field, { uri: asset.uri, name, type: mime } as unknown as Blob);
     return;

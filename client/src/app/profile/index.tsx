@@ -13,6 +13,7 @@ import { Review } from "@/api/types";
 import {
   AppShell,
   Button,
+  BottomSheet,
   Card,
   EmptyState,
   InlineBanner,
@@ -22,6 +23,7 @@ import {
   ReviewsSectionCard,
   SectionHeader,
   SkillTag,
+  Textarea,
 } from "@/components/ui";
 import { formatCampusZone } from "@/constants/campus-zones";
 import { Spacing } from "@/constants/theme";
@@ -53,16 +55,21 @@ export default function ProfileScreen() {
   });
   const [refreshing, setRefreshing] = useState(false);
   const [activityError, setActivityError] = useState<string | null>(null);
+  const [appealOpen, setAppealOpen] = useState(false);
+  const [appealReason, setAppealReason] = useState("");
+  const [appealBusy, setAppealBusy] = useState(false);
   const userId = user?.id;
 
   const loadUserData = useCallback(async () => {
     if (!userId) return;
     try {
-      const [reviewData, historyData, publicProfile] = await Promise.all([
+      const [reviewData, historyData, publicProfile, completedCount] =
+        await Promise.all([
         usersService.getReviews(userId),
         usersService.getHistory(userId),
-        usersService.getPublicProfile(userId),
-      ]);
+        usersService.getPublicProfile(userId).catch(() => null),
+        usersService.getCompletedWorkCount(userId),
+        ]);
 
       if (reviewData?.items) {
         setReviews(reviewData.items);
@@ -73,7 +80,12 @@ export default function ProfileScreen() {
         publicProfile?.reviewSummary?.totalReviews ?? (reviewData?.total || 0);
 
       setStats({
-        tasksDone: Array.isArray(historyData) ? historyData.length : 0,
+        tasksDone:
+          typeof completedCount?.count === "number"
+            ? completedCount.count
+            : Array.isArray(historyData)
+              ? historyData.length
+              : 0,
         rating: avgRating,
         reviewCount: revCount,
       });
@@ -133,6 +145,24 @@ export default function ProfileScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
         }
       >
+        {user?.accountStatus === "suspended" ? (
+          <Card style={styles.suspendedCard}>
+            <Text style={[styles.suspendedTitle, { color: colors.warningText }]}>
+              Suspended
+            </Text>
+            <Text style={{ color: colors.onSurfaceVariant }}>
+              {user.accountAppeal?.status === "pending"
+                ? "Appeal pending"
+                : "Your account is read-only until an appeal is reviewed."}
+            </Text>
+            <Button
+              title={user.accountAppeal?.status === "pending" ? "Appeal pending" : "Appeal"}
+              variant="outline"
+              disabled={user.accountAppeal?.status === "pending"}
+              onPress={() => setAppealOpen(true)}
+            />
+          </Card>
+        ) : null}
         <View style={styles.profileHeaderContainer}>
           <ProfileHeader
             name={displayName}
@@ -236,6 +266,48 @@ export default function ProfileScreen() {
           emptyDescription="No reviews received yet. Reviews appear once completed tasks are evaluated."
         />
       </ScrollView>
+      <BottomSheet
+        visible={appealOpen}
+        onClose={() => !appealBusy && setAppealOpen(false)}
+        dismissDisabled={appealBusy}
+        title="Appeal suspension"
+        footer={
+          <View style={styles.appealActions}>
+            <Button
+              title="Cancel"
+              variant="outline"
+              style={styles.appealButton}
+              disabled={appealBusy}
+              onPress={() => setAppealOpen(false)}
+            />
+            <Button
+              title="Submit"
+              style={styles.appealButton}
+              loading={appealBusy}
+              onPress={async () => {
+                if (appealReason.trim().length < 5) return;
+                setAppealBusy(true);
+                try {
+                  await usersService.submitAccountAppeal(appealReason.trim());
+                  setAppealOpen(false);
+                  setAppealReason("");
+                  await refreshProfile();
+                } finally {
+                  setAppealBusy(false);
+                }
+              }}
+            />
+          </View>
+        }
+      >
+        <Textarea
+          label="Reason"
+          value={appealReason}
+          onChangeText={setAppealReason}
+          maxLength={500}
+          rows={5}
+        />
+      </BottomSheet>
     </AppShell>
   );
 }
@@ -251,12 +323,17 @@ const styles = StyleSheet.create({
   },
   metricsGrid: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: Spacing.xs,
     marginBottom: Spacing.md,
   },
   profileHeaderContainer: {
     marginBottom: Spacing.md,
   },
+  suspendedCard: { gap: Spacing.sm, marginBottom: Spacing.md },
+  suspendedTitle: { fontSize: 18, fontWeight: "800" },
+  appealActions: { flexDirection: "row", gap: Spacing.sm },
+  appealButton: { flex: 1 },
   sectionCard: {
     marginBottom: Spacing.md,
   },

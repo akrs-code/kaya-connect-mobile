@@ -155,6 +155,8 @@ function ProfileEditForm() {
     useState<SelectedPortfolioImage | null>(null);
   const [portfolioTitle, setPortfolioTitle] = useState("");
   const [portfolioDescription, setPortfolioDescription] = useState("");
+  const [portfolioLink, setPortfolioLink] = useState("");
+  const [addingPortfolioLink, setAddingPortfolioLink] = useState(false);
   const [uploadingPortfolio, setUploadingPortfolio] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [pendingAvatarUri, setPendingAvatarUri] = useState<string | null>(null);
@@ -257,6 +259,36 @@ function ProfileEditForm() {
       );
     } finally {
       setUploadingPortfolio(false);
+    }
+  };
+
+  const addPortfolioLink = async () => {
+    if (addingPortfolioLink || portfolio.length >= MAX_PORTFOLIO_ITEMS) return;
+    const link = portfolioLink.trim();
+    if (!portfolioTitle.trim()) {
+      setErrorMessage("Add a title before saving this portfolio link.");
+      return;
+    }
+    if (!link.startsWith("https://")) {
+      setErrorMessage("Portfolio links must start with https://");
+      return;
+    }
+    try {
+      setAddingPortfolioLink(true);
+      const item = await usersService.addPortfolioLink({
+        title: portfolioTitle.trim(),
+        description: portfolioDescription.trim() || undefined,
+        linkUrl: link,
+      });
+      setPortfolio((current) => [...current, item]);
+      setPortfolioLink("");
+      setPortfolioTitle("");
+      setPortfolioDescription("");
+      await refreshProfile();
+    } catch (err: any) {
+      setErrorMessage(err.message || "Failed to save portfolio link.");
+    } finally {
+      setAddingPortfolioLink(false);
     }
   };
 
@@ -614,10 +646,16 @@ function ProfileEditForm() {
                   key={item._id}
                   style={[styles.portfolioCard, { borderColor: colors.border }]}
                 >
-                  <Image
-                    source={{ uri: item.imageUrl }}
-                    style={styles.portfolioImage}
-                  />
+                  {item.imageUrl ? (
+                    <Image
+                      source={{ uri: item.imageUrl }}
+                      style={styles.portfolioImage}
+                    />
+                  ) : (
+                    <View style={[styles.portfolioImage, styles.linkPreview]}>
+                      <Icon name="link" size={24} color={colors.primary} />
+                    </View>
+                  )}
                   <TouchableOpacity
                     accessibilityRole="button"
                     accessibilityLabel={`Delete ${item.title}`}
@@ -662,6 +700,38 @@ function ProfileEditForm() {
                 leftIcon="photo_camera"
                 onPress={() => choosePortfolioImage("camera")}
                 style={styles.portfolioAction}
+              />
+            </View>
+          ) : null}
+
+          {portfolio.length < MAX_PORTFOLIO_ITEMS && !selectedImage ? (
+            <View style={styles.linkForm}>
+              <Input
+                label="Title"
+                value={portfolioTitle}
+                onChangeText={setPortfolioTitle}
+                maxLength={100}
+              />
+              <Input
+                label="HTTPS link"
+                value={portfolioLink}
+                onChangeText={setPortfolioLink}
+                autoCapitalize="none"
+                keyboardType="url"
+                placeholder="https://example.com/work"
+              />
+              <Textarea
+                label="Description"
+                value={portfolioDescription}
+                onChangeText={setPortfolioDescription}
+                maxLength={300}
+                rows={2}
+              />
+              <Button
+                title="Save link"
+                variant="outline"
+                loading={addingPortfolioLink}
+                onPress={() => void addPortfolioLink()}
               />
             </View>
           ) : null}
@@ -891,4 +961,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "600",
   },
+  linkPreview: { alignItems: "center", justifyContent: "center" },
+  linkForm: { gap: Spacing.sm, marginTop: Spacing.md },
 });

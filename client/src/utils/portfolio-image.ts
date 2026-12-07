@@ -1,4 +1,5 @@
 import * as ImagePicker from "expo-image-picker";
+import * as ImageManipulator from "expo-image-manipulator";
 import { Platform } from "react-native";
 import { requestPhotoPermission } from "./photo-permission";
 import { resolveUploadMimeType, uploadFileName } from "./upload-file";
@@ -64,5 +65,23 @@ export async function pickPortfolioImage(
     fileSize: resolvedSize,
     ...(options.base64 && asset.base64 ? { jpegBase64: asset.base64 } : {}),
     ...(webFile ? { file: webFile } : {}),
+  };
+}
+
+export async function normalizePhotoForUpload(
+  image: SelectedPortfolioImage,
+): Promise<SelectedPortfolioImage> {
+  const result = await ImageManipulator.manipulateAsync(
+    image.uri,
+    [],
+    { compress: 0.85, format: ImageManipulator.SaveFormat.JPEG },
+  );
+  return {
+    ...image,
+    uri: result.uri,
+    fileName: uploadFileName(image.fileName, "image/jpeg", "photo"),
+    mimeType: "image/jpeg",
+    file: undefined,
+    fileSize: undefined,
   };
 }

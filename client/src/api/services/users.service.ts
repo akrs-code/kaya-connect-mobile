@@ -16,6 +16,11 @@ import {
 } from "../types";
 
 export const usersService = {
+  async submitAccountAppeal(reason: string) {
+    return client.post<{ status: string }>("/users/me/account-appeal", {
+      reason,
+    });
+  },
   async registerPushToken(token: string, platform: "ios" | "android" | "web") {
     return client.post("/users/me/push-tokens", { token, platform });
   },
@@ -100,6 +105,14 @@ export const usersService = {
     return client.post<PortfolioItem>("/users/me/portfolio/cloudinary", data);
   },
 
+  async addPortfolioLink(data: {
+    title: string;
+    description?: string;
+    linkUrl: string;
+  }): Promise<PortfolioItem> {
+    return client.post<PortfolioItem>("/users/me/portfolio/link", data);
+  },
+
   /**
    * Removes a specific portfolio item by ID.
    * @param id Portfolio subdocument ID
@@ -122,6 +135,10 @@ export const usersService = {
    */
   async getHistory(id: string): Promise<any> {
     return client.get(`/users/${id}/history`);
+  },
+
+  async getCompletedWorkCount(id: string): Promise<{ count: number }> {
+    return client.get<{ count: number }>(`/users/${id}/completed-count`);
   },
 
   /**

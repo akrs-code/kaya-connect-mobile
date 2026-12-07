@@ -5,7 +5,7 @@
 
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useState } from "react";
-import { ScrollView, StyleSheet, Text } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { adminService } from "@/api/services/admin.service";
 import {
   AdminDetailFacts,
@@ -13,7 +13,7 @@ import {
   AdminDetailSection,
   AppShell,
   Button,
-  Card,
+  BottomSheet,
   EmptyState,
   InlineBanner,
   LoadingState,
@@ -205,38 +205,48 @@ export default function AdminUserScreen() {
             </AdminDetailSection>
           </>
         ) : null}
-        {action ? (
-          <Card style={styles.card}>
-            <Text style={[styles.heading, { color: colors.onSurface }]}>
-              {titleCase(action)} Account?
-            </Text>
-            <Text style={[styles.subtext, { color: colors.onSurfaceVariant }]}>
-              This action will be recorded and the member notified.
-            </Text>
-            <Textarea
-              label="Member reason"
-              value={reason}
-              onChangeText={setReason}
-              maxLength={300}
-              rows={4}
-            />
-            <Button
-              title="Confirm account action"
-              variant={action === "reactivate" ? "primary" : "danger"}
-              loading={busy}
-              onPress={() => void submit()}
-            />
+      </ScrollView>
+      <BottomSheet
+        visible={Boolean(action)}
+        onClose={() => {
+          if (!busy) {
+            setAction(null);
+            setReason("");
+          }
+        }}
+        dismissDisabled={busy}
+        title={`${titleCase(action ?? "")} account`}
+        subtitle="This action will be recorded and the member notified."
+        footer={
+          <View style={styles.modalActions}>
             <Button
               title="Cancel"
               variant="outline"
+              style={styles.modalButton}
+              disabled={busy}
               onPress={() => {
                 setAction(null);
                 setReason("");
               }}
             />
-          </Card>
-        ) : null}
-      </ScrollView>
+            <Button
+              title="Confirm"
+              variant={action === "reactivate" ? "primary" : "danger"}
+              style={styles.modalButton}
+              loading={busy}
+              onPress={() => void submit()}
+            />
+          </View>
+        }
+      >
+        <Textarea
+          label="Reason"
+          value={reason}
+          onChangeText={setReason}
+          maxLength={300}
+          rows={4}
+        />
+      </BottomSheet>
     </AppShell>
   );
 }
@@ -247,7 +257,6 @@ const styles = StyleSheet.create({
     padding: Spacing.gutter,
     paddingBottom: Spacing.xl,
   },
-  heading: { fontSize: 16, fontWeight: "700" },
-  subtext: { fontSize: 14, lineHeight: 20 },
-  card: { gap: Spacing.sm },
+  modalActions: { flexDirection: "row", gap: Spacing.sm },
+  modalButton: { flex: 1 },
 });

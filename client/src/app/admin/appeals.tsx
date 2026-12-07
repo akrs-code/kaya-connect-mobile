@@ -10,6 +10,7 @@ import { adminService } from "@/api/services/admin.service";
 import {
   AdminQueueCard,
   AppShell,
+  BottomSheet,
   Button,
   EmptyContentCard,
   EmptyState,
@@ -203,39 +204,6 @@ export default function AppealsScreen() {
                 }
               />
             </View>
-            {selected?.id === item._id ? (
-              <>
-                <Text style={[styles.heading, { color: colors.onSurface }]}>
-                  {selected.decision === "reinstate"
-                    ? "Reinstate account"
-                    : "Uphold account action"}
-                </Text>
-                <Text style={[styles.subtitle, { color: colors.onSurfaceVariant }]}>
-                  This decision will be recorded and the account holder
-                  notified.
-                </Text>
-                <Textarea
-                  label="Decision reason"
-                  value={note}
-                  onChangeText={setNote}
-                  maxLength={300}
-                  rows={4}
-                />
-                <Button
-                  title="Confirm decision"
-                  loading={busy}
-                  onPress={() => void decide()}
-                />
-                <Button
-                  title="Cancel"
-                  variant="outline"
-                  onPress={() => {
-                    setSelected(null);
-                    setNote("");
-                  }}
-                />
-              </>
-            ) : null}
           </AdminQueueCard>
         ))}
         {hasMore ? (
@@ -246,6 +214,46 @@ export default function AppealsScreen() {
           />
         ) : null}
       </ScrollView>
+      <BottomSheet
+        visible={Boolean(selected)}
+        onClose={() => {
+          if (!busy) {
+            setSelected(null);
+            setNote("");
+          }
+        }}
+        dismissDisabled={busy}
+        title={selected?.decision === "reinstate" ? "Reinstate account" : "Uphold account"}
+        subtitle="This decision will be recorded and the account holder notified."
+        footer={
+          <View style={styles.row}>
+            <Button
+              title="Cancel"
+              variant="outline"
+              style={styles.half}
+              disabled={busy}
+              onPress={() => {
+                setSelected(null);
+                setNote("");
+              }}
+            />
+            <Button
+              title="Confirm"
+              style={styles.half}
+              loading={busy}
+              onPress={() => void decide()}
+            />
+          </View>
+        }
+      >
+        <Textarea
+          label="Reason"
+          value={note}
+          onChangeText={setNote}
+          maxLength={300}
+          rows={4}
+        />
+      </BottomSheet>
     </AppShell>
   );
 }
@@ -259,7 +267,6 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: 22, fontWeight: "800" },
   subtitle: { fontSize: 14, lineHeight: 20 },
-  heading: { fontSize: 16, fontWeight: "700" },
   row: { flexDirection: "row", gap: Spacing.sm },
   half: { flex: 1 },
 });

@@ -48,10 +48,22 @@ export class JwtAuthGuard implements CanActivate {
       ALLOW_RESTRICTED_ACCOUNT_KEY,
       [ctx.getHandler(), ctx.getClass()],
     );
-    if (user.accountStatus !== 'active' && isPublic) return true;
-    if (user.accountStatus !== 'active' && !allowRestricted)
+    if (user.accountStatus === 'deactivated') {
+      if (isPublic) return true;
       throw new ForbiddenException('Account is not active');
-    req.user = { id: user.id, role: user.role }; // role is read from the DB, never trusted from the token
+    }
+    const suspendedRead =
+      user.accountStatus === 'suspended' &&
+      (req.method === 'GET' ||
+        req.path.endsWith('/users/me/account-appeal') ||
+        req.path.endsWith('/auth/logout'));
+    if (user.accountStatus === 'suspended' && !allowRestricted && !suspendedRead)
+      throw new ForbiddenException('Account is not active');
+    req.user = {
+      id: user.id,
+      role: user.role,
+      accountStatus: user.accountStatus,
+    }; // role is read from the DB, never trusted from the token
     return true;
   }
 }

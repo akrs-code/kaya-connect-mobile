@@ -768,7 +768,7 @@ export class AdminService {
       throw new ConflictException(
         'User not found or account is not eligible for this action',
       );
-    if (status !== 'active') await this.auth.revokeAll(id);
+    if (status === 'deactivated') await this.auth.revokeAll(id);
     const event =
       status === 'active'
         ? 'user.reactivated'

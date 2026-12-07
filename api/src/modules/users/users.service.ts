@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
@@ -10,6 +11,7 @@ import { randomBytes } from 'crypto';
 import { AuditService } from '../audit/audit.service';
 import { MediaService } from '../media/media.service';
 import { ReviewsService } from '../reviews/reviews.service';
+import { AssignmentsService } from '../assignments/assignments.service';
 
 const isMsuEmail = (email?: string) =>
   Boolean(email?.endsWith('@s.msumain.edu.ph'));
@@ -24,6 +26,7 @@ export class UsersService {
     private media: MediaService,
     private reviews: ReviewsService,
     private audit: AuditService,
+    @Optional() private assignments?: AssignmentsService,
   ) {}
 
   async getMe(id: string) {
@@ -38,6 +41,10 @@ export class UsersService {
       role: user.role,
       avatarUrl: user.avatarUrl,
       isMsuVerified: Boolean(user.isMsuVerified) || isMsuEmail(user.email),
+      accountStatus: user.accountStatus,
+      accountAppeal: user.accountAppeal
+        ? { status: user.accountAppeal.status }
+        : undefined,
       profile,
     };
   }
@@ -216,22 +223,27 @@ export class UsersService {
       .select('fullName createdAt avatarUrl isMsuVerified');
     const p: any = await this.profiles.findOne({ user: id }).lean();
     if (!user || !p) throw new NotFoundException('User not found');
+    const completedWorkCount = this.assignments
+      ? await this.assignments.completedProviderCount(id)
+      : { count: 0 };
     return {
       id,
       fullName: user.fullName,
       avatarUrl: user.avatarUrl,
       isMsuVerified: Boolean(user.isMsuVerified) || isMsuEmail(user.email),
       memberSince: user.createdAt,
+      completedWorkCount: completedWorkCount.count,
       biography: p.biography,
       skills: p.skills,
       serviceArea: p.serviceArea,
       ...(p.visibility?.experience && { experience: p.experience }),
       ...(p.visibility?.availability && { availability: p.availability }),
       ...(p.visibility?.portfolio && {
-        portfolio: p.portfolio?.map(({ title, description, imageUrl }) => ({
+        portfolio: p.portfolio?.map(({ title, description, imageUrl, linkUrl }) => ({
           title,
           description,
           imageUrl,
+          linkUrl,
         })),
       }),
       reviewSummary: await this.reviews.summary(id), // email and credentials are never exposed
@@ -282,6 +294,25 @@ export class UsersService {
       description: asset.description,
       imageUrl: asset.url,
       publicId: asset.publicId,
+    });
+    await p.save();
+    return p.portfolio[p.portfolio.length - 1];
+  }
+
+  async addPortfolioLink(
+    userId: string,
+    item: { title: string; description?: string; linkUrl: string },
+  ) {
+    const p = await this.profiles.findOne({ user: userId });
+    if (!p) throw new NotFoundException('Profile not found');
+    if (p.portfolio.length >= 10)
+      throw new ConflictException('Portfolio is limited to 10 items');
+    if (!item.linkUrl.startsWith('https://'))
+      throw new BadRequestException('Portfolio links must use HTTPS');
+    p.portfolio.push({
+      title: item.title,
+      description: item.description,
+      linkUrl: item.linkUrl,
     });
     await p.save();
     return p.portfolio[p.portfolio.length - 1];

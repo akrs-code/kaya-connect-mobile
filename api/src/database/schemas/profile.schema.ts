@@ -26,6 +26,7 @@ export const ProfileSchema = new Schema(
         title: String,
         description: String,
         imageUrl: String,
+        linkUrl: String,
         publicId: String,
       },
     ],

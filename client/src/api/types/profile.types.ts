@@ -23,7 +23,8 @@ export interface PortfolioItem {
   _id?: string;
   title: string;
   description?: string;
-  imageUrl: string;
+  imageUrl?: string;
+  linkUrl?: string;
   createdAt?: string;
 }
 
@@ -70,6 +71,7 @@ export interface PublicProfile {
     averageRating: number | null;
     totalReviews: number;
   };
+  completedWorkCount?: number;
 }
 
 export interface UpdateProfileDto {

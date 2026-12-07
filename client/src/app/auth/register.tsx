@@ -230,7 +230,7 @@ export default function RegisterScreen() {
         ) : null}
 
         <Button
-          title="Create Account"
+          title={loading ? "Creating account…" : "Create Account"}
           rightIcon="arrow_forward"
           loading={loading}
           onPress={handleRegister}

@@ -1,7 +1,4 @@
-import {
-  ForbiddenException,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { UnauthorizedException } from '@nestjs/common';
 import { AuthService } from '../../src/modules/auth/auth.service';
 
 const tokenRecord = {
@@ -105,7 +102,7 @@ describe('authentication session rules', () => {
     );
   });
 
-  it('does not refresh a suspended account', async () => {
+  it('refreshes a suspended account for read-only access', async () => {
     const service = new AuthService(
       { signAsync: jest.fn() } as any,
       {
@@ -117,8 +114,8 @@ describe('authentication session rules', () => {
         create: jest.fn(),
       } as any,
     );
-    await expect(service.refresh('refresh-token')).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
+    await expect(service.refresh('refresh-token')).resolves.toMatchObject({
+      refreshToken: expect.any(String),
+    });
   });
 });

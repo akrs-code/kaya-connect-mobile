@@ -5,7 +5,7 @@
 
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useState } from "react";
-import { ScrollView, StyleSheet, Text } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { adminService } from "@/api/services/admin.service";
 import type { ReportDecision, ReportDetail } from "@/api/types/reports.types";
 import { formatCampusZone } from "@/constants/campus-zones";
@@ -15,6 +15,7 @@ import {
   AdminDetailSection,
   AppShell,
   Button,
+  BottomSheet,
   EmptyState,
   InlineBanner,
   LoadingState,
@@ -316,62 +317,68 @@ export default function ReportCaseScreen() {
                 />
               </AdminDetailSection>
             ) : null}
-            {action ? (
-              <AdminDetailSection title={labels[action]}>
-                <Text style={{ color: colors.onSurfaceVariant }}>
-                  {action === "remove_listing"
-                    ? "The listing will be removed, pending applications declined, and the report closed."
-                    : action === "suspend_user"
-                      ? "The account will be suspended, its sessions revoked, and the report closed."
-                      : action === "under_review"
-                        ? "The report will move into the review queue."
-                        : "The report will be closed."}{" "}
-                  The reporter receives a neutral status update.
-                </Text>
-                <Textarea
-                  label="Internal note"
-                  value={note}
-                  onChangeText={setNote}
-                  maxLength={300}
-                  rows={4}
-                  placeholder="Explain the evidence and reason"
-                />
-                {action === "remove_listing" || action === "suspend_user" ? (
-                  <Textarea
-                    label="Member reason"
-                    value={publicReason}
-                    onChangeText={setPublicReason}
-                    maxLength={300}
-                    rows={3}
-                    placeholder="Explain the action to the member"
-                  />
-                ) : null}
-                <Button
-                  title={`Confirm: ${labels[action]}`}
-                  variant={
-                    action === "remove_listing" || action === "suspend_user"
-                      ? "danger"
-                      : "primary"
-                  }
-                  loading={busy}
-                  onPress={() => void submit()}
-                />
-                <Button
-                  title="Cancel"
-                  variant="outline"
-                  disabled={busy}
-                  onPress={() => {
-                    setAction(null);
-                    setNote("");
-                    setPublicReason("");
-                    setError("");
-                  }}
-                />
-              </AdminDetailSection>
-            ) : null}
           </>
         ) : null}
       </ScrollView>
+      <BottomSheet
+        visible={Boolean(action)}
+        onClose={() => {
+          if (!busy) {
+            setAction(null);
+            setNote("");
+            setPublicReason("");
+            setError("");
+          }
+        }}
+        dismissDisabled={busy}
+        title={action ? labels[action] : "Confirm action"}
+        footer={
+          <View style={styles.modalActions}>
+            <Button
+              title="Cancel"
+              variant="outline"
+              style={styles.modalButton}
+              disabled={busy}
+              onPress={() => {
+                setAction(null);
+                setNote("");
+                setPublicReason("");
+                setError("");
+              }}
+            />
+            <Button
+              title="Confirm"
+              variant={
+                action === "remove_listing" || action === "suspend_user"
+                  ? "danger"
+                  : "primary"
+              }
+              style={styles.modalButton}
+              loading={busy}
+              onPress={() => void submit()}
+            />
+          </View>
+        }
+      >
+        <Textarea
+          label="Reason"
+          value={note}
+          onChangeText={setNote}
+          maxLength={300}
+          rows={4}
+          placeholder="Explain the evidence and reason"
+        />
+        {action === "remove_listing" || action === "suspend_user" ? (
+          <Textarea
+            label="Member reason"
+            value={publicReason}
+            onChangeText={setPublicReason}
+            maxLength={300}
+            rows={3}
+            placeholder="Explain the action to the member"
+          />
+        ) : null}
+      </BottomSheet>
     </AppShell>
   );
 }
@@ -384,4 +391,6 @@ const styles = StyleSheet.create({
   },
   label: { fontSize: 11, fontWeight: "800" },
   body: { fontSize: 15, lineHeight: 22 },
+  modalActions: { flexDirection: "row", gap: Spacing.sm },
+  modalButton: { flex: 1 },
 });

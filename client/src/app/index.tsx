@@ -290,6 +290,27 @@ export default function HomeScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
         }
       >
+        {user?.accountStatus === "suspended" ? (
+          <Card
+            style={[
+              styles.suspendedCard,
+              { backgroundColor: colors.warningBg, borderColor: colors.warningText },
+            ]}
+          >
+            <Text style={[styles.heroTitle, { color: colors.warningText }]}>
+              Suspended
+            </Text>
+            <Text style={[styles.heroDescription, { color: colors.onSurfaceVariant }]}>
+              Your account is read-only until an appeal is reviewed.
+            </Text>
+            <Button
+              title={user.accountAppeal?.status === "pending" ? "Appeal pending" : "Appeal"}
+              variant="outline"
+              disabled={user.accountAppeal?.status === "pending"}
+              onPress={() => router.push("/profile" as any)}
+            />
+          </Card>
+        ) : null}
         <View style={styles.intro}>
           <Text style={[styles.greeting, { color: colors.onSurfaceVariant }]}>
             {user?.fullName
@@ -514,6 +535,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.gutter,
     paddingTop: Spacing.xl,
   },
+  suspendedCard: { borderWidth: 1, gap: Spacing.sm, marginBottom: Spacing.md },
   greeting: { fontSize: 14, fontWeight: "500", marginBottom: 4 },
   pageTitle: {
     fontSize: 30,

@@ -36,6 +36,13 @@ export const portfolioSchema = z.object({
   title: z.string().trim().min(1).max(100),
   description: z.string().trim().max(300).optional(),
 });
+export const portfolioLinkSchema = z.object({
+  title: z.string().trim().min(1).max(100),
+  description: z.string().trim().max(300).optional(),
+  linkUrl: z.string().url().refine((value) => value.startsWith('https://'), {
+    message: 'Portfolio links must use HTTPS',
+  }),
+});
 export const cloudinaryAssetSchema = z.object({
   url: z.string().url().max(500),
   publicId: z.string().trim().min(1).max(300),

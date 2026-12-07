@@ -5,6 +5,7 @@
  */
 
 import React, { createContext, useContext, useEffect, useState } from "react";
+import { AppState } from "react-native";
 import { authService } from "@/api/services/auth.service";
 import { PRIVACY_NOTICE_VERSION } from "@/constants/privacy";
 import { ApiError } from "@/api/core/client";
@@ -23,7 +24,15 @@ interface AuthContextType {
   refreshProfile: () => Promise<void>;
   sessionError: string | null;
   retrySession: () => Promise<void>;
+  authOperation: AuthOperation | null;
 }
+
+export type AuthOperation =
+  | "restoring"
+  | "signing-in"
+  | "creating-account"
+  | "signing-out"
+  | "refreshing-account";
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -32,6 +41,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [sessionError, setSessionError] = useState<string | null>(null);
+  const [authOperation, setAuthOperation] = useState<AuthOperation | null>(
+    null,
+  );
 
   const hydrateSession = async () => {
     const token = await Storage.getAccessToken();
@@ -45,6 +57,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         role: me.role,
         avatarUrl: me.avatarUrl,
         isMsuVerified: me.isMsuVerified,
+        accountStatus: me.accountStatus,
+        accountAppeal: me.accountAppeal,
       };
       setUser(nextUser);
       await Storage.setUserCache(JSON.stringify(nextUser));
@@ -74,6 +88,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Rehydrate existing session from storage on app launch
   useEffect(() => {
     async function bootstrapSession() {
+      setAuthOperation("restoring");
       try {
         const [token, cachedUser] = await Promise.all([
           Storage.getAccessToken(),
@@ -97,6 +112,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch {
         setSessionError("Unable to restore your session. Please try again.");
       } finally {
+        setAuthOperation(null);
         setIsLoading(false);
       }
     }
@@ -106,15 +122,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const retrySession = async () => {
     setIsLoading(true);
+    setAuthOperation("restoring");
     try {
       await hydrateSession();
     } finally {
+      setAuthOperation(null);
       setIsLoading(false);
     }
   };
 
   const login = async (email: string, pass: string) => {
     setIsLoading(true);
+    setAuthOperation("signing-in");
     try {
       const res = await authService.login({ email, password: pass });
       setUser(res.user);
@@ -127,12 +146,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       return res.user;
     } finally {
+      setAuthOperation(null);
       setIsLoading(false);
     }
   };
 
   const register = async (fullName: string, email: string, pass: string) => {
     setIsLoading(true);
+    setAuthOperation("creating-account");
     try {
       const res = await authService.register({
         fullName,
@@ -150,23 +171,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         );
       }
     } finally {
+      setAuthOperation(null);
       setIsLoading(false);
     }
   };
 
   const logout = async () => {
     setIsLoading(true);
+    setAuthOperation("signing-out");
     try {
       await authService.logout();
       setUser(null);
       setProfile(null);
     } finally {
+      setAuthOperation(null);
       setIsLoading(false);
     }
   };
 
   const refreshProfile = async () => {
     if (!user) return;
+    setAuthOperation("refreshing-account");
     try {
       const me = await usersService.getMe();
       const nextUser: User = {
@@ -176,6 +201,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         role: me.role,
         avatarUrl: me.avatarUrl,
         isMsuVerified: me.isMsuVerified,
+        accountStatus: me.accountStatus,
+        accountAppeal: me.accountAppeal,
       };
       setUser(nextUser);
       await Storage.setUserCache(JSON.stringify(nextUser));
@@ -192,8 +219,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSessionError(
         err?.message || "Unable to refresh your account details.",
       );
+    } finally {
+      setAuthOperation(null);
     }
   };
+
+  useEffect(() => {
+    if (!user?.id) return;
+    const check = () => void refreshProfile();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") check();
+    });
+    const interval = setInterval(check, 60_000);
+    return () => {
+      subscription.remove();
+      clearInterval(interval);
+    };
+    // The account id controls this foreground/session watcher.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
 
   return (
     <AuthContext.Provider
@@ -208,6 +252,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         refreshProfile,
         sessionError,
         retrySession,
+        authOperation,
       }}
     >
       {children}

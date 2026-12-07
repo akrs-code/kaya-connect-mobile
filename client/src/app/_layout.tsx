@@ -84,7 +84,7 @@ function RootNavigator() {
 
 /** Blocks deep links into a role's private routes and returns to its home tab. */
 function RoleRouteGuard() {
-  const { isAuthenticated, isLoading, user } = useAuth();
+  const { isAuthenticated, isLoading, user, authOperation } = useAuth();
   const router = useRouter();
   const segments = useSegments();
 
@@ -127,9 +127,17 @@ function RoleRouteGuard() {
   }, [isAuthenticated, isLoading, router, segments, user]);
 
   if (!isLoading) return null;
+  const loadingLabels = {
+    restoring: "Restoring session…",
+    "signing-in": "Signing in…",
+    "creating-account": "Creating account…",
+    "signing-out": "Signing out…",
+    "refreshing-account": "Refreshing account…",
+  } as const;
+  const loadingLabel = loadingLabels[authOperation ?? "restoring"];
   return (
     <View
-      accessibilityLabel="Restoring session"
+      accessibilityLabel={loadingLabel}
       style={[
         StyleSheet.absoluteFill,
         {
@@ -140,7 +148,7 @@ function RoleRouteGuard() {
         },
       ]}
     >
-      <LoadingState label="Restoring session…" compact />
+      <LoadingState label={loadingLabel} compact />
     </View>
   );
 }

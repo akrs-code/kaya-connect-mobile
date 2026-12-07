@@ -20,6 +20,10 @@ const dto = (u: any) => ({
   role: u.role,
   avatarUrl: u.avatarUrl,
   isMsuVerified: Boolean(u.isMsuVerified) || isMsuEmail(u.email),
+  accountStatus: u.accountStatus,
+  accountAppeal: u.accountAppeal
+    ? { status: u.accountAppeal.status }
+    : undefined,
 });
 
 @Injectable()
@@ -98,7 +102,7 @@ export class AuthService {
     const ok = user && (await argon2.verify(user.passwordHash, password));
     if (!user || !ok)
       throw new UnauthorizedException('Invalid email or password'); // same message for both cases
-    if (user.accountStatus !== 'active')
+    if (user.accountStatus === 'deactivated')
       throw new ForbiddenException('Account is not active');
     return { user: dto(user), ...(await this.issueTokens(user)) };
   }
@@ -110,7 +114,7 @@ export class AuthService {
     if (!rec || rec.expiresAt < new Date())
       throw new UnauthorizedException('Invalid refresh token');
     const user = await this.users.findById(rec.user);
-    if (!user || user.accountStatus !== 'active')
+    if (!user || user.accountStatus === 'deactivated')
       throw new ForbiddenException('Account unavailable');
     return this.issueTokens(user);
   }
