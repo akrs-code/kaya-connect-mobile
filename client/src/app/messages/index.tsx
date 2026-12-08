@@ -54,9 +54,10 @@ interface RowProps {
   myId: string;
   colors: ThemeColors;
   onPress: (conv: Conversation) => void;
+  onProfile: (userId: string) => void;
 }
 
-function ConversationRow({ conv, myId, colors, onPress }: RowProps) {
+function ConversationRow({ conv, myId, colors, onPress, onProfile }: RowProps) {
   const other = otherParticipant(conv, myId);
   const hasUnread = (conv.unreadCount ?? 0) > 0;
 
@@ -71,7 +72,16 @@ function ConversationRow({ conv, myId, colors, onPress }: RowProps) {
       onPress={() => onPress(conv)}
       activeOpacity={0.7}
     >
-      <Avatar name={other?.fullName} uri={other?.avatarUrl} />
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel="Open profile"
+        onPress={(event) => {
+          event.stopPropagation();
+          if (other?._id) onProfile(other._id);
+        }}
+      >
+        <Avatar name={other?.fullName} uri={other?.avatarUrl} />
+      </TouchableOpacity>
 
       <View style={styles.rowContent}>
         <Text
@@ -217,6 +227,7 @@ export default function MessagesScreen() {
               myId={user?.id ?? ""}
               colors={colors}
               onPress={handlePress}
+              onProfile={(userId) => router.push(`/users/${userId}` as any)}
             />
           )}
           contentContainerStyle={styles.list}

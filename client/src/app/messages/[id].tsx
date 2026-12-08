@@ -13,6 +13,7 @@ import {
   ActivityIndicator,
   FlatList,
   Image,
+  Modal,
   Pressable,
   StyleSheet,
   Text,
@@ -41,6 +42,7 @@ import { useAuth } from "@/context/auth-context";
 import { useTheme } from "@/hooks/use-theme";
 import { openPhotoPermissionSettings } from "@/utils/photo-permission";
 import {
+  normalizePhotoForUpload,
   pickPortfolioImage,
   SelectedPortfolioImage,
 } from "@/utils/portfolio-image";
@@ -72,12 +74,14 @@ function MessageBubble({
   colors,
   showDivider,
   isLatestMine,
+  onImagePress,
 }: {
   msg: Message;
   isMe: boolean;
   colors: ThemeColors;
   showDivider: boolean;
   isLatestMine: boolean;
+  onImagePress: (url: string) => void;
 }) {
   const [showTime, setShowTime] = useState(false);
   const hasText = Boolean(msg.text?.trim());
@@ -119,26 +123,38 @@ function MessageBubble({
             </Text>
             {hasMedia
               ? msg.media?.map((m, i) => (
-                  <Image
+                  <TouchableOpacity
                     key={i}
-                    source={{ uri: m.url }}
-                    accessibilityLabel="Shared image"
-                    resizeMode="cover"
-                    style={[styles.messageImage, styles.imageWithText]}
-                  />
+                    accessibilityRole="button"
+                    accessibilityLabel="Open shared image"
+                    onPress={() => onImagePress(m.url)}
+                  >
+                    <Image
+                      source={{ uri: m.url }}
+                      accessibilityLabel="Shared image"
+                      resizeMode="cover"
+                      style={[styles.messageImage, styles.imageWithText]}
+                    />
+                  </TouchableOpacity>
                 ))
               : null}
           </View>
         ) : hasMedia ? (
           <View style={styles.mediaOnlyWrap}>
             {msg.media?.map((m, i) => (
-              <Image
+              <TouchableOpacity
                 key={i}
-                source={{ uri: m.url }}
-                accessibilityLabel="Shared image"
-                resizeMode="cover"
-                style={styles.messageImage}
-              />
+                accessibilityRole="button"
+                accessibilityLabel="Open shared image"
+                onPress={() => onImagePress(m.url)}
+              >
+                <Image
+                  source={{ uri: m.url }}
+                  accessibilityLabel="Shared image"
+                  resizeMode="cover"
+                  style={styles.messageImage}
+                />
+              </TouchableOpacity>
             ))}
           </View>
         ) : null}
@@ -187,9 +203,12 @@ export default function ChatScreen() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [image, setImage] = useState<SelectedPortfolioImage | null>(null);
   const [sending, setSending] = useState(false);
+  const [selectedMediaUrl, setSelectedMediaUrl] = useState<string | null>(null);
   const oldestId = useRef<string | undefined>(undefined);
   const listRef = useRef<FlatList<Message>>(null);
 
@@ -199,7 +218,7 @@ export default function ChatScreen() {
       try {
         if (before) setLoadingMore(true);
         else setLoading(true);
-        setError(null);
+        setLoadError(null);
         const data = await conversationsService.getMessages(
           id,
           before,
@@ -221,7 +240,7 @@ export default function ChatScreen() {
           oldestId.current = undefined;
         }
       } catch (e: any) {
-        setError(e?.message ?? "Failed to load messages");
+        setLoadError(e?.message ?? "Failed to load messages");
       } finally {
         setLoading(false);
         setLoadingMore(false);
@@ -257,12 +276,14 @@ export default function ChatScreen() {
   const chooseImage = useCallback(async () => {
     if (sending) return;
     try {
-      const selected = await pickPortfolioImage("library");
+      const picked = await pickPortfolioImage("library");
+      const selected = picked ? await normalizePhotoForUpload(picked) : null;
       if (!selected) return;
       setError(null);
+      setAttachmentError(null);
       setImage(selected);
     } catch (error: any) {
-      setError(error?.message ?? "Unable to access your photo library.");
+      setAttachmentError(error?.message ?? "Unable to access your photo library.");
     }
   }, [sending]);
 
@@ -300,12 +321,12 @@ export default function ChatScreen() {
     >
       {loading ? (
         <LoadingState label="Loading messages…" mode="screen" />
-      ) : error && !messages.length ? (
+      ) : loadError && !messages.length ? (
         <View style={styles.stateWrap}>
           <EmptyState
             icon="error"
             title="Unable to load messages"
-            description={error}
+            description={loadError}
             action="Retry"
             onAction={() => load()}
           />
@@ -334,6 +355,7 @@ export default function ChatScreen() {
                 colors={colors}
                 showDivider={showDivider}
                 isLatestMine={isLatestMine}
+                onImagePress={setSelectedMediaUrl}
               />
             );
           }}
@@ -382,12 +404,14 @@ export default function ChatScreen() {
         </View>
       ) : null}
 
-      {error && (messages.length > 0 || image) ? (
+      {(error || attachmentError) && (messages.length > 0 || image) ? (
         <InlineBanner
           tone="error"
-          message={error}
+          message={attachmentError || error || ""}
           actionLabel={
-            error.includes("Open Settings") ? "Open Settings" : undefined
+            (attachmentError || error || "").includes("Open Settings")
+              ? "Open Settings"
+              : undefined
           }
           actionAccessibilityLabel="Open device settings to allow photo access"
           onAction={() => void openPhotoPermissionSettings()}
@@ -454,6 +478,27 @@ export default function ChatScreen() {
           )}
         </TouchableOpacity>
       </View>
+      <Modal
+        visible={Boolean(selectedMediaUrl)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSelectedMediaUrl(null)}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close image"
+          onPress={() => setSelectedMediaUrl(null)}
+          style={styles.imageModal}
+        >
+          {selectedMediaUrl ? (
+            <Image
+              source={{ uri: selectedMediaUrl }}
+              resizeMode="contain"
+              style={styles.imageModalContent}
+            />
+          ) : null}
+        </Pressable>
+      </Modal>
     </AppShell>
   );
 }
@@ -498,6 +543,14 @@ const styles = StyleSheet.create({
   imageWithText: {
     marginTop: Spacing.xs,
   },
+  imageModal: {
+    alignItems: "center",
+    backgroundColor: "rgba(0,0,0,0.9)",
+    flex: 1,
+    justifyContent: "center",
+    padding: Spacing.lg,
+  },
+  imageModalContent: { height: "90%", width: "100%" },
   externalMeta: {
     fontSize: 11,
     marginHorizontal: 4,

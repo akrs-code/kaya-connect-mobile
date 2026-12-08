@@ -28,7 +28,7 @@ export const MessageSchema = new Schema(
     },
     sender: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     text: { type: String, maxlength: 2000, default: '' },
-    media: [{ publicId: String }],
+    media: [{ publicId: String, url: String }],
     moderationStatus: {
       type: String,
       enum: ['visible', 'hidden'],

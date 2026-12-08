@@ -112,7 +112,7 @@ export class ConversationsService {
     return rows.map((m: any) => ({
       ...m,
       media: m.media.map((x: any) => ({
-        url: this.media.signedUrl(x.publicId),
+        url: x.url ?? this.media.signedUrl(x.publicId),
       })),
     })); // short-lived signed URLs
   }
@@ -171,9 +171,46 @@ export class ConversationsService {
     );
     return {
       ...m.toObject(),
-      media: m.media.map((item: { publicId: string }) => ({
-        url: this.media.signedUrl(item.publicId),
+      media: m.media.map((item: { publicId: string; url?: string }) => ({
+        url: item.url ?? this.media.signedUrl(item.publicId),
       })),
+    };
+  }
+
+  async sendCloudinary(
+    id: string,
+    uid: string,
+    data: { text?: string; publicId: string; url: string },
+  ) {
+    const c = await this.load(id, uid);
+    if (c.application) {
+      const app = await this.apps.findById(c.application).select('status');
+      if (!app || !['submitted', 'selected'].includes(app.status))
+        throw new ForbiddenException('This conversation is closed');
+    }
+    if (!data.text?.trim() && !data.publicId)
+      throw new BadRequestException('Message cannot be empty');
+    const m: any = await this.msgs.create({
+      conversation: id,
+      sender: uid,
+      text: data.text?.trim() ?? '',
+      media: [{ publicId: data.publicId, url: data.url }],
+    });
+    await this.convs.updateOne({ _id: id }, { lastMessageAt: new Date() });
+    this.notifications.notify(
+      c.participants.find((p: any) => p.toString() !== uid),
+      'message.new',
+      'New message',
+      'conversation',
+      id,
+    );
+    this.events.publish(
+      c.participants.map((participant: any) => participant.toString()),
+      id,
+    );
+    return {
+      ...m.toObject(),
+      media: [{ url: data.url }],
     };
   }
 }

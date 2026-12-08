@@ -6,15 +6,16 @@ import {
   Post,
   Sse,
   Query,
-  UploadedFile,
-  UseInterceptors,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ObjectIdPipe } from '../../common/pipes/object-id.pipe';
 import { ZodPipe } from '../../common/pipes/zod.pipe';
-import { ImageUpload } from '../../common/utils/upload';
-import { messagesQuery, sendSchema } from './conversations.dto';
+import {
+  cloudinaryMessageSchema,
+  messagesQuery,
+  sendSchema,
+} from './conversations.dto';
 import { ConversationsService } from './conversations.service';
 import { ConversationEventsService } from './conversation-events.service';
 
@@ -29,13 +30,6 @@ export class ConversationsController {
   ) {}
   @Sse('events') eventsForUser(@CurrentUser('id') uid: string) {
     return this.events.subscribe(uid);
-  }
-  @Post('direct/:userId')
-  startDirect(
-    @Param('userId', ObjectIdPipe) userId: string,
-    @CurrentUser('id') uid: string,
-  ) {
-    return this.svc.startDirect(uid, userId);
   }
   @Get() list(@CurrentUser('id') uid: string) {
     return this.svc.listMine(uid);
@@ -58,13 +52,21 @@ export class ConversationsController {
   }
 
   @Post(':id/messages')
-  @UseInterceptors(ImageUpload())
   send(
     @Param('id', ObjectIdPipe) id: string,
     @CurrentUser('id') uid: string,
     @Body(new ZodPipe(sendSchema)) b: { text?: string },
-    @UploadedFile() file: Express.Multer.File,
   ) {
-    return this.svc.send(id, uid, b.text, file);
+    return this.svc.send(id, uid, b.text);
+  }
+
+  @Post(':id/messages/cloudinary')
+  sendCloudinary(
+    @Param('id', ObjectIdPipe) id: string,
+    @CurrentUser('id') uid: string,
+    @Body(new ZodPipe(cloudinaryMessageSchema))
+    b: { text?: string; publicId: string; url: string },
+  ) {
+    return this.svc.sendCloudinary(id, uid, b);
   }
 }

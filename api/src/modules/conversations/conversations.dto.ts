@@ -7,3 +7,7 @@ export const messagesQuery = z.object({
 export const sendSchema = z.object({
   text: z.string().trim().max(2000).optional(),
 });
+export const cloudinaryMessageSchema = sendSchema.extend({
+  publicId: z.string().trim().min(1).max(300),
+  url: z.string().url().startsWith('https://res.cloudinary.com/'),
+});

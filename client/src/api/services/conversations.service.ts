@@ -8,13 +8,11 @@
  * ImageUpload() interceptor on POST /conversations/:id/messages.
  */
 
-import { client, uploadNativeFile } from "../core/client";
+import { uploadAssetToCloudinary } from "./cloudinary.service";
+import { client } from "../core/client";
 import { Conversation, Message } from "../types";
 
 export const conversationsService = {
-  async startDirect(userId: string): Promise<Conversation> {
-    return client.post<Conversation>(`/conversations/direct/${userId}`);
-  },
   async markRead(id: string): Promise<void> {
     await client.post(`/conversations/${id}/read`);
   },
@@ -56,16 +54,24 @@ export const conversationsService = {
 
   async sendImage(
     id: string,
-    image: { uri: string; mimeType: string; fileName?: string; file?: Blob },
+    image: {
+      uri: string;
+      mimeType: string;
+      fileName?: string;
+      file?: Blob;
+      size?: number;
+      jpegBase64?: string;
+    },
     text?: string,
   ): Promise<Message> {
-    return uploadNativeFile<Message>(`/conversations/${id}/messages`, {
-      uri: image.uri,
-      mimeType: image.mimeType,
-      fieldName: "image",
-      ...(image.fileName ? { fileName: image.fileName } : {}),
-      ...(image.file ? { file: image.file } : {}),
-      parameters: text?.trim() ? { text: text.trim() } : undefined,
+    const uploaded = await uploadAssetToCloudinary(
+      image,
+      "kayaconnect/messages",
+    );
+    return client.post<Message>(`/conversations/${id}/messages/cloudinary`, {
+      publicId: uploaded.public_id,
+      url: uploaded.secure_url,
+      ...(text?.trim() ? { text: text.trim() } : {}),
     });
   },
 };
