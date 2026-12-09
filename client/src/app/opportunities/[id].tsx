@@ -8,6 +8,7 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useState } from "react";
 import {
+  Image,
   Linking,
   ScrollView,
   StyleSheet,
@@ -546,15 +547,14 @@ export default function OpportunityDetailScreen() {
                     },
                   ]}
                 >
-                  <Icon
-                    name={
-                      attachment.mimeType === "application/pdf"
-                        ? "picture_as_pdf"
-                        : "image"
-                    }
-                    size={20}
-                    color={colors.primary}
-                  />
+                  {attachment.mimeType.startsWith("image/") ? (
+                    <Image
+                      source={{ uri: attachment.url }}
+                      style={styles.attachmentThumb}
+                    />
+                  ) : (
+                    <Icon name="picture_as_pdf" size={20} color={colors.primary} />
+                  )}
                   <View style={styles.attachmentText}>
                     <Text
                       numberOfLines={1}
@@ -833,6 +833,7 @@ const styles = StyleSheet.create({
     lineHeight: 24,
   },
   attachmentsList: { gap: Spacing.xs },
+  attachmentThumb: { borderRadius: 6, height: 56, width: 56 },
   attachmentRow: {
     alignItems: "center",
     borderRadius: BorderRadius.md,

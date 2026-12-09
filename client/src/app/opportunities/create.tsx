@@ -167,6 +167,7 @@ export default function CreateOpportunityScreen() {
     date.setDate(date.getDate() + 1);
     return formatLocalDate(date);
   });
+  const [endDate, setEndDate] = useState(scheduleDate);
   const [startTime, setStartTime] = useState("2:00");
   const [startPeriod, setStartPeriod] = useState<Meridiem>("PM");
   const [endTime, setEndTime] = useState("5:00");
@@ -248,6 +249,10 @@ export default function CreateOpportunityScreen() {
               const start = new Date(existing.schedule.start);
               const end = new Date(existing.schedule.end);
               setScheduleDate(formatLocalDate(start));
+              const wholeDay = isWholeDaySchedule(start, end);
+              const inclusiveEnd = new Date(end);
+              if (wholeDay) inclusiveEnd.setDate(inclusiveEnd.getDate() - 1);
+              setEndDate(formatLocalDate(inclusiveEnd));
               setIsWholeDay(isWholeDaySchedule(start, end));
               const startTimeParts = formatLocalTime(start);
               const endTimeParts = formatLocalTime(end);
@@ -390,7 +395,7 @@ export default function CreateOpportunityScreen() {
             scheduleStart.getMonth(),
             scheduleStart.getDate() + 1,
           )
-        : parseScheduleValue(scheduleDate, endTime, endPeriod);
+        : parseScheduleValue(endDate, endTime, endPeriod);
     if (!scheduleStart || !scheduleEnd) {
       setErrorMessage(
         "Use a valid service date and time (for example, 2026-12-01 at 2:00 PM).",
@@ -401,7 +406,7 @@ export default function CreateOpportunityScreen() {
       setErrorMessage("The service start time must be in the future.");
       return;
     }
-    if (!isWholeDay && scheduleEnd <= scheduleStart) {
+    if (scheduleEnd <= scheduleStart) {
       setErrorMessage("The service end time must be after the start time.");
       return;
     }
@@ -888,10 +893,16 @@ export default function CreateOpportunityScreen() {
               </Text>
             </View>
             <DatePickerField
-              label="Date *"
+              label="Start date *"
               value={scheduleDate}
               onChange={setScheduleDate}
               minimumDate={new Date()}
+            />
+            <DatePickerField
+              label="End date *"
+              value={endDate}
+              onChange={setEndDate}
+              minimumDate={new Date(scheduleDate)}
             />
             <SelectionRow
               mode="checkbox"

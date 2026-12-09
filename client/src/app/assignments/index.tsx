@@ -5,7 +5,14 @@
 
 import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { assignmentsService } from "@/api/services/assignments.service";
 import { Assignment } from "@/api/types";
 import {
@@ -181,11 +188,23 @@ export default function AssignmentsScreen() {
               return (
                 <Card key={assignment._id} style={styles.card}>
                   <View style={styles.cardHeader}>
-                    <Avatar
-                      name={member?.fullName || "Member"}
-                      uri={member?.avatarUrl}
-                      size={40}
-                    />
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel="Open member profile"
+                      onPress={() => {
+                        const memberId =
+                          typeof member === "object"
+                            ? member?._id || member?.id
+                            : undefined;
+                        if (memberId) router.push(("/users/" + memberId) as any);
+                      }}
+                    >
+                      <Avatar
+                        name={member?.fullName || "Member"}
+                        uri={member?.avatarUrl}
+                        size={40}
+                      />
+                    </TouchableOpacity>
                     <View style={styles.cardCopy}>
                       <Text style={[styles.title, { color: colors.onSurface }]}>
                         {opportunity?.title || "Campus task"}

@@ -4,7 +4,7 @@
  */
 
 import React from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Opportunity } from "@/api/types";
 import { formatCampusZone } from "@/constants/campus-zones";
 import { BorderRadius, Spacing, TouchTarget } from "@/constants/theme";
@@ -389,12 +389,14 @@ export function OpportunityMetaGrid({
 export function OpportunityCard({
   opportunity,
   onPress,
+  onRequesterPress,
   statusLabel,
   statusTone = "info",
   trailing,
 }: {
   opportunity: Opportunity;
   onPress: () => void;
+  onRequesterPress?: (userId: string) => void;
   statusLabel?: string;
   statusTone?: OpportunityCardStatusTone;
   trailing?: React.ReactNode;
@@ -419,6 +421,9 @@ export function OpportunityCard({
     opportunity.qualifications ??
     []
   ).slice(0, 3);
+  const previewImage = opportunity.attachments?.find((item) =>
+    item.mimeType.startsWith("image/"),
+  );
   const typeLabel = (opportunity.opportunityType || "Opportunity").replace(
     /_/g,
     " ",
@@ -460,7 +465,20 @@ export function OpportunityCard({
     >
       <View style={styles.oppTop}>
         <View style={styles.requester}>
-          <Avatar name={requesterName} uri={requester?.avatarUrl} size={36} />
+          {requester && onRequesterPress ? (
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Open requester profile"
+              onPress={(event) => {
+                event.stopPropagation();
+                onRequesterPress(requester._id);
+              }}
+            >
+              <Avatar name={requesterName} uri={requester.avatarUrl} size={36} />
+            </TouchableOpacity>
+          ) : (
+            <Avatar name={requesterName} uri={requester?.avatarUrl} size={36} />
+          )}
           <View style={styles.requesterCopy}>
             <Text
               style={[styles.requesterName, { color: colors.onSurface }]}
@@ -514,6 +532,14 @@ export function OpportunityCard({
           {opportunity.description}
         </Text>
       </View>
+
+      {previewImage ? (
+        <Image
+          source={{ uri: previewImage.url }}
+          accessibilityLabel="Listing photo"
+          style={styles.attachmentPreview}
+        />
+      ) : null}
 
       <OpportunityMetaGrid
         location={location}
@@ -617,7 +643,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     flex: 1,
     gap: 3,
-    minWidth: 0,
+    minWidth: "45%",
     padding: Spacing.sm + 2,
   },
   metricContainer: {
@@ -746,6 +772,12 @@ const styles = StyleSheet.create({
     flexDirection: "column",
     marginTop: Spacing.xs,
     paddingTop: Spacing.sm,
+    width: "100%",
+  },
+  attachmentPreview: {
+    borderRadius: BorderRadius.md,
+    height: 160,
+    marginTop: Spacing.sm,
     width: "100%",
   },
 });

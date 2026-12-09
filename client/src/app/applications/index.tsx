@@ -254,6 +254,9 @@ export default function MyApplicationsScreen() {
                 <OpportunityCard
                   key={app._id}
                   opportunity={listing}
+                  onRequesterPress={(userId) =>
+                    router.push(("/users/" + userId) as any)
+                  }
                   statusLabel={statusLabel}
                   statusTone={APPLICATION_STATUS_TONES[app.status]}
                   onPress={() => {
