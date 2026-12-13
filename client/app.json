@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "KayaConnect",
-    "slug": "kaya-connect",
+    "slug": "client",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/kayaconnect-logo.png",
@@ -9,7 +9,9 @@
     "userInterfaceStyle": "light",
     "ios": {
       "bundleIdentifier": "com.akrscode.kayaconnect",
-      "config": { "usesNonExemptEncryption": false }
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -19,9 +21,12 @@
       "predictiveBackGestureEnabled": false,
       "permissions": [
         "android.permission.CAMERA",
-        "android.permission.READ_MEDIA_IMAGES"
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.RECORD_AUDIO"
       ],
-      "blockedPermissions": ["android.permission.RECORD_AUDIO"],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
+      ],
       "package": "com.akrscode.kayaconnect",
       "versionCode": 1
     },
@@ -64,6 +69,7 @@
       "eas": {
         "projectId": "73454d0f-8a86-4855-806f-39363837f3ab"
       }
-    }
+    },
+    "owner": "akrscode"
   }
 }
