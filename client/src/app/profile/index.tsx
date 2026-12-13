@@ -134,6 +134,7 @@ export default function ProfileScreen() {
       header={{
         title: "Profile",
         showBack: true,
+        hideProfileAvatar: true,
         onBack: () => router.replace("/"),
       }}
     >

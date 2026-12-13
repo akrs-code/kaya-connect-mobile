@@ -412,6 +412,7 @@ function ProfileEditForm() {
       header={{
         title: "Edit Profile",
         showBack: true,
+        hideProfileAvatar: true,
         onBack: () =>
           router.canGoBack() ? router.back() : router.replace("/profile"),
       }}

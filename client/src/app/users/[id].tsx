@@ -84,7 +84,12 @@ export default function PublicProfileScreen() {
   return (
     <AppShell
       bottomEdge
-      header={{ title: "Member profile", showBack: true, onBack: back }}
+      header={{
+        title: "Member profile",
+        showBack: true,
+        hideProfileAvatar: true,
+        onBack: back,
+      }}
     >
       {loading ? (
         <LoadingState label="Loading member profile…" />

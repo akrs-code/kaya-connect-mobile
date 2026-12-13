@@ -38,6 +38,8 @@ export interface TopAppBarProps {
   /** @deprecated Help is no longer shown in app headers. */
   showHelp?: boolean;
   showNotifications?: boolean;
+  /** Hide the account avatar trigger while viewing profile-related screens. */
+  hideProfileAvatar?: boolean;
   rightAction?: React.ReactNode;
 }
 
@@ -50,6 +52,7 @@ export function AppHeader({
   showBack = true,
   onBack,
   showNotifications = true,
+  hideProfileAvatar = false,
   rightAction,
 }: TopAppBarProps) {
   const router = useRouter();
@@ -167,7 +170,7 @@ export function AppHeader({
               ) : null}
             </TouchableOpacity>
           ) : null}
-          {isAuthenticated ? (
+          {isAuthenticated && !hideProfileAvatar ? (
             <TouchableOpacity
               accessibilityRole="button"
               accessibilityLabel="Open profile menu"
